@@ -109,45 +109,62 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       document.getElementById('matmeta').textContent = S.matrix_error ? 'Comparaison non faite : ' + S.matrix_error : M.length ? '' : 'Comparaison non faite : aucune matrice configurée.';
     }
 
-    // dependencies: the provider on the left, each project on the right, the link as thick as the commands it calls
+    // dependencies: every link read between projects. An overview of who feeds the most, then one project at a
+    // time: what it depends on to its left, who depends on it to its right. A link runs from the provider.
     const G = D.dependencies;
     document.getElementById('dep-panel').hidden = !G;
     if (G) {
-      const gc = {removed: '--v-phantom', changed: '--c-hold', safe: '--v-verified', none: '--c-draft', missing: '--c-draft'};
-      const cs = G.consumers || [], cn = G.counts || {};
-      const wait = (cn.removed || 0) + (cn.changed || 0);
-      document.getElementById('dephead').textContent = 'Qui attend la prochaine release' + (G.provider ? ' de ' + G.provider : '');
-      document.getElementById('depsay').textContent = G.error ? 'Non calculé : ' + G.error
-        : wait ? `${wait} projet${wait > 1 ? 's' : ''} sur ${cs.length} attend${wait > 1 ? 'ent' : ''} vraiment cette release : une commande qu’${wait > 1 ? 'ils appellent' : 'il appelle'} change. Les ${cs.length - wait} autres peuvent avancer sans elle.`
-        : `Aucun des ${cs.length} projets n’attend cette release : aucune commande qu’ils appellent ne change. Tous peuvent avancer sans elle.`;
+      const sc = {waits: '--v-phantom', together: '--accent', drift: '--c-hold', free: '--v-verified', unknown: '--c-draft'};
+      const sl = Object.fromEntries(G.states || []), kl = Object.fromEntries(G.kinds || []);
+      const nodes = G.nodes || [], links = G.links || [], cn = G.counts || {}, byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+      const name = id => (byId[id] || {}).label || id, plural = (n, s, p) => `${n} ${n > 1 ? p || s + 's' : s}`;
+      const R = G.release;
+      document.getElementById('depsay').textContent =
+        `${plural(cn.nodes || 0, 'projet')}, ${plural(cn.links || 0, 'lien relevé', 'liens relevés')}. ` +
+        (R ? (cn.waits ? `${plural(cn.waits, 'projet attend', 'projets attendent')} la prochaine release de ${R.provider}. ` : `Aucun n’attend la prochaine release de ${R.provider}. `) : '') +
+        `${plural(cn.together || 0, 'lien oblige', 'liens obligent')} à bouger ensemble, ${plural(cn.drift || 0, 'copie est', 'copies sont')} en retard sans retenir personne, ` +
+        `${plural(cn.alone || 0, 'projet n’a', 'projets n’ont')} aucun lien relevé.`;
       document.getElementById('deplegend').innerHTML = (G.states || []).filter(([k]) => cn[k]).map(([k, l]) =>
-        `<span class="chip" style="cursor:default"><i style="background:var(${gc[k]})"></i>${esc(l)} <span class="num">${esc(cn[k])}</span></span>`).join('');
-      const row = 34, top = 14, H = Math.max(120, top * 2 + cs.length * row), W = 800, x0 = 200, x1 = 500, mid = H / 2;
-      const rmax = Math.max(1, ...cs.map(c => c.reads || 0));
-      document.getElementById('depgraph').innerHTML = cs.length ? `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Le fournisseur et les projets qui l’appellent" style="width:100%;max-width:${W}px;height:auto;font:13px var(--sans)">` +
-        cs.map((c, i) => { const y = top + i * row + row / 2, w = c.reads ? 1.5 + 9 * Math.sqrt(c.reads / rmax) : 1;
-          return `<path d="M${x0},${mid} C${(x0 + x1) / 2},${mid} ${(x0 + x1) / 2},${y} ${x1},${y}" fill="none" stroke="var(${gc[c.state] || '--line'})" stroke-width="${w.toFixed(1)}" ${c.reads ? '' : 'stroke-dasharray="3 5"'} opacity="${c.reads ? .8 : .45}"><title>${esc(c.name)} : ${esc(c.reads || 0)} commandes appelées</title></path>` +
-            `<circle cx="${x1}" cy="${y}" r="5" fill="var(${gc[c.state] || '--line'})"/>` +
-            `<text x="${x1 + 12}" y="${y + 4}" fill="var(--ink)">${esc(c.name)}</text>` +
-            `<text x="${W - 4}" y="${y + 4}" text-anchor="end" fill="var(--muted)" style="font:12px var(--mono)">${c.state === 'missing' ? 'absent' : esc(c.reads || 0) + ' cmd'}</text>`; }).join('') +
-        `<rect x="14" y="${mid - 22}" width="${x0 - 14}" height="44" rx="6" fill="var(--panel)" stroke="var(--ink)"/>` +
-        `<text x="${(x0 + 14) / 2}" y="${mid - 2}" text-anchor="middle" fill="var(--ink)" style="font-weight:600">${esc(G.provider)}</text>` +
-        `<text x="${(x0 + 14) / 2}" y="${mid + 14}" text-anchor="middle" fill="var(--muted)" style="font:11px var(--mono)">${esc(G.range)}</text></svg>` : '';
-      const hit = cs.filter(c => c.state === 'removed' || c.state === 'changed');
-      document.getElementById('deplinks').innerHTML = hit.map(c =>
-        `<div class="oline" style="border-left-color:var(${gc[c.state]})"><b>${esc(c.name)}</b><br><span class="meta">` +
-        [c.removed.length ? 'retirées : ' + c.removed.map(esc).join(', ') : '', c.changed.length ? 'changent : ' + c.changed.map(esc).join(', ') : ''].filter(Boolean).join(' ; ') + '</span></div>').join('') +
-        ((G.links || []).length ? '<h3 class="sub">Les autres liens, déclarés à la main</h3>' + (() => {
-          // one line per source and reason: who it feeds, then why, so twenty links read as a handful of groups
-          const groups = new Map();
-          for (const l of G.links) { const k = l.from + '\n' + l.why; if (!groups.has(k)) groups.set(k, {from: l.from, why: l.why, to: []}); groups.get(k).to.push(l.to); }
-          return [...groups.values()].map(g => `<div class="oline" style="border-left-color:var(${/ensemble/i.test(g.why) ? '--accent' : '--line'})"><b>${esc(g.from)}</b> → ` +
-            g.to.map(t => `<span class="tag">${esc(t)}</span>`).join('') + (g.why ? `<br><span class="meta">${esc(g.why)}</span>` : '') + '</div>').join('');
-        })() : '');
-      const k = G.contracts || {};
-      document.getElementById('depmeta').textContent = G.error ? '' :
-        `${G.files} fichiers changent sur ${G.range} ; sorties de commande : ${k.cli_changed || 0} changées, ${k.cli_new || 0} nouvelles, ${k.cli_removed || 0} retirées ; formats : ${k.other_changed || 0} changés, à regarder à la main. ` +
-        'L’épaisseur d’un lien suit le nombre de commandes appelées ; un pointillé, aucun appel trouvé. Lu dans git, sur cette machine, sans rien télécharger.';
+        `<span class="chip" style="cursor:default"><i style="background:var(${sc[k]})"></i>${esc(l)} <span class="num">${esc(cn[k])}</span></span>`).join('');
+      const fmax = Math.max(1, ...nodes.map(n => n.feeds));
+      const seg = id => { const by = {}; for (const x of links) if (x.from === id) by[x.state] = (by[x.state] || 0) + 1;
+        return (G.states || []).filter(([k]) => by[k]).map(([k, l]) => `<b style="flex:${by[k]};background:var(${sc[k]})" title="${esc(l)} : ${by[k]}"></b>`).join(''); };
+      let focus = location.hash.startsWith('#dependances/') ? decodeURIComponent(location.hash.slice(13)) : '';
+      if (!byId[focus]) focus = R && byId[R.provider.toLowerCase()] ? R.provider.toLowerCase() : (nodes[0] || {}).id || '';
+      const filter = document.getElementById('depfilter');
+      function draw() {
+        const q = filter.value.trim().toLowerCase();
+        const list = nodes.filter(n => (n.feeds || n.needs) && (!q || n.label.toLowerCase().includes(q) || n.id.includes(q)));
+        document.getElementById('depgrid').innerHTML = '<tr><th style="text-align:left">Projet</th><th style="text-align:left">Qui en dépend</th><th>Dépend de</th><th style="text-align:left">Ce qui le retient</th></tr>' +
+          list.slice(0, q ? 60 : 14).map(n => `<tr${n.id === focus ? ' class="on"' : ''}><td style="text-align:left"><button class="linkish" data-dep="${esc(n.id)}">${esc(n.label)}</button></td>` +
+            `<td style="text-align:left"><span class="segbar" style="width:${Math.max(n.feeds ? 6 : 0, Math.round(220 * n.feeds / fmax))}px">${seg(n.id)}</span> <span class="num">${esc(n.feeds || '·')}</span></td>` +
+            `<td class="num">${esc(n.needs || '·')}</td><td style="text-align:left;color:var(${sc[n.held] || '--muted'})">${esc(n.held === 'none' ? '·' : sl[n.held] || n.held)}</td></tr>`).join('');
+        document.getElementById('depmore').textContent = q ? `${list.length} projet(s) trouvés` : `Les ${Math.min(14, list.length)} projets les plus liés, sur ${list.length} qui ont un lien. Cherche un nom pour voir les autres.`;
+        const needs = links.filter(x => x.to === focus), feeds = links.filter(x => x.from === focus);
+        const rows = Math.max(needs.length, feeds.length, 1), row = 26, top = 16, H = top * 2 + rows * row, W = 860, cx = W / 2, xl = 250, xr = W - 250;
+        const y = (i, n) => top + (rows - n) * row / 2 + i * row + row / 2;
+        const edge = (x, x1, y1, x2, y2) => `<path d="M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}" fill="none" stroke="var(${sc[x.state] || '--line'})" stroke-width="${(1.5 + Math.min(5, Math.sqrt(x.weight || 1) / 2)).toFixed(1)}" ${x.kind === 'pin' ? 'stroke-dasharray="5 4"' : ''} opacity=".85"><title>${esc(kl[x.kind] || x.kind)} : ${esc(x.detail)}</title></path>`;
+        const node = (id, x, yy, anchor) => `<a href="#dependances/${encodeURIComponent(id)}"><text x="${x}" y="${yy + 4}" text-anchor="${anchor}" fill="var(--ink)">${esc(name(id))}</text></a>`;
+        document.getElementById('deptitle').textContent = byId[focus] ? `${name(focus)} : ${needs.length ? 'dépend de ' + needs.length : 'ne dépend de rien de relevé'}, ${feeds.length ? feeds.length + ' en dépendent' : 'personne n’en dépend'}` : '';
+        document.getElementById('depgraph').innerHTML = byId[focus] ? `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ce dont ${esc(name(focus))} dépend, et qui en dépend" style="width:100%;max-width:${W}px;height:auto;font:13px var(--sans)">` +
+          needs.map((x, i) => edge(x, xl + 8, y(i, needs.length), cx - 70, H / 2) + `<circle cx="${xl + 8}" cy="${y(i, needs.length)}" r="4" fill="var(${sc[x.state]})"/>` + node(x.from, xl, y(i, needs.length), 'end')).join('') +
+          feeds.map((x, i) => edge(x, cx + 70, H / 2, xr - 8, y(i, feeds.length)) + `<circle cx="${xr - 8}" cy="${y(i, feeds.length)}" r="4" fill="var(${sc[x.state]})"/>` + node(x.to, xr, y(i, feeds.length), 'start')).join('') +
+          `<rect x="${cx - 70}" y="${H / 2 - 17}" width="140" height="34" rx="6" fill="var(--panel)" stroke="var(--ink)"/><text x="${cx}" y="${H / 2 + 5}" text-anchor="middle" fill="var(--ink)" style="font-weight:600">${esc(name(focus))}</text>` +
+          (needs.length ? `<text x="${xl}" y="11" text-anchor="end" fill="var(--muted)" style="font-size:11px">CE DONT IL DÉPEND</text>` : '') +
+          (feeds.length ? `<text x="${xr}" y="11" text-anchor="start" fill="var(--muted)" style="font-size:11px">QUI EN DÉPEND</text>` : '') + '</svg>' : '';
+        const when = s => { const h = (Date.now() - new Date(String(s).replace(/(T\d\d:\d\d)([+-]|Z)/, '$1:00$2')).getTime()) / 36e5; return isFinite(h) ? (h < 1 ? 'à l’instant' : h < 48 ? 'il y a ' + Math.round(h) + ' h' : 'il y a ' + Math.round(h / 24) + ' j') : ''; };
+        const line = (x, other, verb) => `<div class="oline" style="border-left-color:var(${sc[x.state]})"><b>${esc(verb)} ${esc(name(other))}</b> <span class="meta">${esc(kl[x.kind] || x.kind)} · ${esc(sl[x.state] || x.state)}</span><br><span class="meta">${esc(x.detail)} · lu dans ${esc(x.source)}, ${esc(when(x.at))}</span></div>`;
+        const hold = needs.filter(x => x.state === 'waits' || x.state === 'together');
+        document.getElementById('deplinks').innerHTML = (byId[focus] ? `<p style="margin:10px 0">${hold.length
+          ? `<b>${esc(name(focus))}</b> ne peut pas avancer seul sur ${plural(hold.length, 'lien')} : ${hold.map(x => esc(name(x.from))).join(', ')}.`
+          : `<b>${esc(name(focus))}</b> peut avancer sans attendre personne${needs.some(x => x.state === 'drift') ? ', avec des copies en retard à remonter quand il veut' : ''}.`}</p>` : '') +
+          needs.map(x => line(x, x.from, 'dépend de')).join('') + feeds.map(x => line(x, x.to, 'alimente')).join('');
+      }
+      filter.addEventListener('input', draw);
+      document.getElementById('dep-panel').addEventListener('click', e => { const b = e.target.closest('[data-dep]'); if (b) location.hash = '#dependances/' + encodeURIComponent(b.dataset.dep); });
+      window.addEventListener('hashchange', () => { if (location.hash.startsWith('#dependances/')) { const f = decodeURIComponent(location.hash.slice(13)); if (byId[f]) { focus = f; draw(); } } });
+      draw();
+      document.getElementById('depmeta').textContent = (G.unread || []).length ? 'Ce qui n’est pas lu : ' + G.unread.join(' ; ') + '.' : '';
     }
 
     // sessions in parallel, and the owner's queue: what the engine says, kept and sorted by the collector
@@ -293,7 +310,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
           unread.map(s => `<li><b>${esc(s.name)}</b> ${esc(s.error)}</li>`).join('') + '</ul></details>' : '');
     }
     function route() {
-      const v = VIEWS.some(([k]) => '#' + k === location.hash) ? location.hash.slice(1) : VIEWS[0][0];
+      const h = location.hash.split('/')[0];      // #view, or #view/what it is opened on
+      const v = VIEWS.some(([k]) => '#' + k === h) ? h.slice(1) : VIEWS[0][0];
       meta(v);
       document.querySelectorAll('section[data-v]').forEach(s => s.classList.toggle('off', s.dataset.v !== v));
       nav.querySelectorAll('a').forEach(a => a.dataset.nav === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));

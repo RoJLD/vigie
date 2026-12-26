@@ -18,7 +18,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 | Sessions | Who works on what right now, which repository the agents crowd, what waits on the owner and frees the most |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
 | Releases | The release train: who waits for a tag, who is late, the pins |
-| Dépendances | Which projects really wait on a provider's next release, and which can go on without it |
+| Dépendances | Every link read between projects: who waits on a release, who must move together, who carries an old copy, who can go on alone |
 | CI | What the CI really checks per repo, and its load over 7 days |
 | Sécurité | The protections in place per repo, against the owner's security matrix |
 | Exploitation | Merged but applied here? Backups, the cluster, the open alerts |
@@ -78,9 +78,9 @@ are described in `docs/collect/` (one file per collector) and, for the pull requ
 | `shared_files[]` | globs of files every pull request writes: they do not make two pull requests overlap. |
 
 `collect/release_impact.py` answers one more question from the command line, for any range of tags: which contracts
-of a provider a release changes, and which consumers call them. `collect/dependencies.py` writes that answer for the
-release to come as a reading, which the Dépendances view draws; `dependencies.links` in the settings adds the links
-no file says (`[{"from": "kit", "to": "an-app", "why": "installs it"}]`).
+of a provider a release changes, and which consumers call them. `collect/dependencies.py` gathers every link it can read between projects (those calls, the versions each
+repository copies, a map of live uses, a registry's pairs, what a person declares) into one reading, which the
+Dépendances view draws: an overview, then one project at a time (`docs/collect/DEPENDENCIES.md`).
 
 Not done yet: the Forgejo and GitLab adapters are written from their API documentation and have not run against a
 live server.
