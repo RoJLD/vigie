@@ -157,6 +157,7 @@ function inventory(v: Json | null): Json | null {
     at: v.at,
     machine: v.machine ?? null,
     missing: Boolean(v.missing),
+    from: v.from === "hub" ? "hub" : "vigie",
     states: rows(v.states).map((s) => pick(s, ["id", "label"])),
     counts: v.counts ?? {},
     problems: Array.isArray(own.problems) ? own.problems : [],
@@ -176,8 +177,35 @@ function collect(c: Json | null): Json | null {
   return { ...pick(c, ["started", "ended", "mode"]), failed: Array.isArray(c.failed) ? c.failed.map(String) : [] };
 }
 
-export function readings(dir: string): Json {
+// The state of the units computed elsewhere (a hub's `hub.units/v1`, the same shape as vigie.inventory/v1): where its
+// file is and how old it may be. VIGIE_UNITS, else "units" in data/vigie.json; without either, none is read.
+export interface UnitsSetting {
+  file: string;
+  maxHours: number;
+}
+
+export function unitsSetting(root: string, env: NodeJS.ProcessEnv = process.env): UnitsSetting | null {
+  const local = load(join(root, "data", "vigie.json")) ?? {};
+  const file = (env.VIGIE_UNITS ?? "").trim() || (typeof local.units === "string" ? local.units.trim() : "");
+  if (!file) return null;
+  const hours = Number(local.units_max_hours);
+  return { file: isAbsolute(file) ? file : join(root, file), maxHours: Number.isFinite(hours) && hours > 0 ? hours : 6 };
+}
+
+// That reading when it is there and recent, else null: the app then shows its own collector's inventory.
+function unitsFrom(setting: UnitsSetting | null, now: number): Json | null {
+  if (!setting) return null;
+  const doc = load(setting.file);
+  if (!doc || !Array.isArray(doc.units)) return null;
+  const at = Date.parse(String(doc.at ?? ""));
+  if (!Number.isFinite(at) || now - at > setting.maxHours * 3600e3 || at - now > 3600e3) return null;
+  return doc;
+}
+
+export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now()): Json {
   const raw = Object.fromEntries(FILES.map((name) => [name, load(join(dir, `${name}.json`))])) as Record<(typeof FILES)[number], Json | null>;
+  const elsewhere = unitsFrom(units, now);
+  if (elsewhere) raw.inventory = { ...elsewhere, from: "hub" };
   const tower = raw.tower;
   return {
     at: tower ? tower.at : null,

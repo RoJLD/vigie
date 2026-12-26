@@ -249,7 +249,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
             `<td style="text-align:left;white-space:normal;font-size:12.5px;color:var(--muted)">${esc(r.why || '')}${u.wanted && u.wanted.ref ? ` · voulu : ${esc(u.wanted.ref)}` : ''}</td></tr>`; }).join('')
           : '';
         document.getElementById('invmore').textContent = V.missing ? 'Aucun inventaire réglé : clé « inventory » des réglages de la collecte.'
-          : `${shown.length} unité(s) sur ${units.length}` + (shown.length > 120 ? ', les 120 premières affichées' : '') + '. Les unités joignables depuis Internet viennent en premier.';
+          : `${shown.length} unité(s) sur ${units.length}` + (shown.length > 120 ? ', les 120 premières affichées' : '') + '. Les unités joignables depuis Internet viennent en premier.' + (V.from === 'hub' ? ' État calculé par le hub.' : ' État calculé par la collecte de Vigie.');
       }
       document.getElementById('inv-panel').addEventListener('click', e => { const b = e.target.closest('[data-inv]'); if (!b) return;
         pick[b.dataset.inv] = pick[b.dataset.inv] === b.dataset.val ? '' : b.dataset.val; draw(); });
