@@ -95,8 +95,8 @@ python collect/schedule.py --apply    # every hour, on this machine, while you a
 python collect/schedule.py --remove   # stop it: the readings stay
 ```
 
-The task runs `run_all.py --auto`: the fast readings each time, the two slow ones (CI load, security) only once
-they are six hours old. A pass never starts over another one, and a script that failed is named in the page
+The task runs `run_all.py --auto`: the pull requests, the sessions and the rest each time, the three costly readings
+(CI coverage, CI load, security) only once one of them is six hours old. A pass never starts over another one, and a script that failed is named in the page
 (Aujourd'hui and Réglages). Elsewhere than Windows it prints the crontab line and sets nothing.
 
 ## What never enters this repo

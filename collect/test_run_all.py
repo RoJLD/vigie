@@ -20,15 +20,21 @@ class Steps(unittest.TestCase):
             self.assertEqual(self.names("full", d)[-3:], ["runner_load.py", "security_posture.py", "tower.py"])
             self.assertLess(self.names("full", d).index("tower.py"), self.names("full", d).index("sessions.py"))
 
-    def test_auto_reads_the_slow_ones_only_when_they_are_old_or_missing(self):
+    def test_auto_reads_the_three_costly_ones_only_when_one_is_old_or_missing(self):
         with tempfile.TemporaryDirectory() as d:
-            self.assertIn("security_posture.py", self.names("auto", d))          # missing
-            for name in ("runners.json", "security.json"):
+            self.assertEqual(self.names("auto", d)[0], "coverage.py")            # missing: a whole pass
+            self.assertIn("security_posture.py", self.names("auto", d))
+            for name in run_all.SLOW_READINGS:
                 (Path(d) / name).write_text("{}", encoding="utf-8")
-            self.assertNotIn("security_posture.py", self.names("auto", d))       # fresh
+            hourly = self.names("auto", d)                                      # fresh: the light pass
+            self.assertEqual(hourly[0], "tower.py")
+            self.assertTrue({"coverage.py", "runner_load.py", "security_posture.py"}.isdisjoint(hourly))
+            self.assertIn("inventory_state.py", hourly)
             old = time.time() - (run_all.SLOW_HOURS + 1) * 3600
-            os.utime(Path(d) / "security.json", (old, old))
-            self.assertIn("runner_load.py", self.names("auto", d))               # one is old: both are read
+            os.utime(Path(d) / "coverage.json", (old, old))
+            again = self.names("auto", d)                                       # one is old: the three are read
+            self.assertEqual((again[0], "runner_load.py" in again), ("coverage.py", True))
+            self.assertIn("coverage.py", self.names("fast", d))
 
 
 class Lock(unittest.TestCase):
@@ -39,7 +45,20 @@ class Lock(unittest.TestCase):
             self.assertFalse(run_all.take_lock(lock, now))
             old = now - (run_all.LOCK_HOURS + 1) * 3600
             os.utime(lock, (old, old))
+            self.assertFalse(run_all.take_lock(lock, now))      # three hours old, but its pass (this test) lives
+            old = now - (run_all.LOCK_MAX_HOURS + 1) * 3600
+            os.utime(lock, (old, old))
             self.assertTrue(run_all.take_lock(lock, now))
+
+    def test_a_lock_holds_while_its_pass_lives(self):
+        hours = 3600
+        self.assertFalse(run_all.lock_is_dead("41 x", 5 * hours, lambda pid: True))      # slow, alive: it holds
+        self.assertTrue(run_all.lock_is_dead("41 x", 60, lambda pid: False))             # its pass is gone
+        self.assertTrue(run_all.lock_is_dead("41 x", 13 * hours, lambda pid: True))      # nothing lives that long
+        self.assertFalse(run_all.lock_is_dead("41 x", 1 * hours, lambda pid: None))      # cannot ask: its age
+        self.assertTrue(run_all.lock_is_dead("41 x", 3 * hours, lambda pid: None))
+        self.assertTrue(run_all.lock_is_dead("", 3 * hours, lambda pid: True))           # no id in the file: its age
+        self.assertEqual((run_all.alive(os.getpid()), run_all.alive(0)), (True, False))
 
     def test_the_status_is_written_whole(self):
         with tempfile.TemporaryDirectory() as d:

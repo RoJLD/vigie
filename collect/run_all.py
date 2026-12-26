@@ -9,10 +9,11 @@ coverage.py first (the tower and the security view read which repos have a CI th
 release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), dependencies.py, engine.py, inventory_state.py, runner_load.py and
 security_posture.py (it reads coverage.json; about three minutes for the two: --fast skips them and the app keeps
 their last reading), then the standalone page again so that it shows the readings of one pass.
---auto is what a schedule runs (schedule.py): fast, unless the two slow readings are older than SLOW_HOURS.
+--auto is what a schedule runs (schedule.py): the pull requests, the sessions and the rest each time; the CI
+coverage, the CI load and the security posture only once one of them is older than SLOW_HOURS.
 A script that fails is said and the others still run: the app shows what there is.
 
-One pass at a time: a pass that finds another one running leaves at once (exit 3). Each pass writes collect.json
+One pass at a time: a pass that finds another one running leaves at once (exit 3), however long that one takes. Each pass writes collect.json
 beside the readings, its start, its end and what failed, so that the app can say a collection went wrong.
 """
 
@@ -25,27 +26,73 @@ import time
 from pathlib import Path
 
 SLOW_HOURS = 6        # --auto: the CI load and the security posture are read again once older than this
-LOCK_HOURS = 2        # a lock older than this is a pass that died: the next one takes its place
+LOCK_HOURS = 2        # a lock whose pass cannot be asked whether it lives is dead once older than this
+LOCK_MAX_HOURS = 12   # and no pass lives longer than this, whatever answers for its process id
 SLOW = ["runner_load.py", "security_posture.py"]
+SLOW_READINGS = ("coverage.json", "runners.json", "security.json")
 
 
 def steps_of(mode: str, out: Path, now: float) -> list[list[str]]:
-    """The scripts of one pass. mode: full, fast, or auto (slow ones only when their readings are old or missing)."""
-    steps = [["coverage.py"], ["tower.py"], ["release_train.py"], ["ops_state.py"], ["sessions.py"], ["dependencies.py"], ["engine.py"], ["inventory_state.py"]]
+    """The scripts of one pass. mode: full, fast, or auto. In auto the three readings that cost the most calls (the
+    CI coverage, the CI load, the security posture) are read again only once one of them is old or missing: an
+    hourly pass then reads the pull requests, the sessions and the rest against the coverage map it already has."""
+    fast = [["tower.py"], ["release_train.py"], ["ops_state.py"], ["sessions.py"], ["dependencies.py"], ["engine.py"],
+            ["inventory_state.py"]]
     slow = mode == "full"
     if mode == "auto":
-        ages = [now - (out / name).stat().st_mtime if (out / name).exists() else None
-                for name in ("runners.json", "security.json")]
+        ages = [now - (out / name).stat().st_mtime if (out / name).exists() else None for name in SLOW_READINGS]
         slow = any(a is None or a > SLOW_HOURS * 3600 for a in ages)
+    steps = ([["coverage.py"]] if slow or mode == "fast" else []) + fast
     if slow:
         steps += [[s] for s in SLOW]
     return steps + [["tower.py", "--render-only"]]
 
 
+def alive(pid: int):
+    """Whether a process with this id runs: True, False, or None when this machine cannot say."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            k = ctypes.windll.kernel32
+            handle = k.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION: a read, nothing else
+            if not handle:
+                return False
+            code = ctypes.c_ulong()
+            ok = k.GetExitCodeProcess(handle, ctypes.byref(code))
+            k.CloseHandle(handle)
+            return bool(ok) and code.value == 259           # STILL_ACTIVE
+        except (OSError, AttributeError, ValueError):
+            return None
+    try:
+        os.kill(pid, 0)                                     # POSIX only: signal 0 asks, it sends nothing
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+    return True
+
+
+def lock_is_dead(text: str, age_seconds: float, is_alive=alive) -> bool:
+    """A lock is dead when its pass ended without removing it. The pass that wrote it is asked first: while it
+    lives the lock holds, however long the pass takes, up to LOCK_MAX_HOURS. When it cannot be asked (no id in the
+    file, a machine that cannot say), the lock's age decides as before."""
+    if age_seconds > LOCK_MAX_HOURS * 3600:
+        return True
+    try:
+        living = is_alive(int(text.split()[0]))
+    except (ValueError, IndexError):
+        living = None
+    return age_seconds > LOCK_HOURS * 3600 if living is None else not living
+
+
 def take_lock(lock: Path, now: float) -> bool:
     """True when this pass may run. The lock is a file created whole or not at all; a stale one is replaced."""
     try:
-        if now - lock.stat().st_mtime > LOCK_HOURS * 3600:
+        if lock_is_dead(lock.read_text(encoding="utf-8", errors="replace"), now - lock.stat().st_mtime):
             lock.unlink()
     except OSError:
         pass
