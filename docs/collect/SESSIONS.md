@@ -29,7 +29,8 @@ Under the optional `sessions` key of the settings file:
   asked and the reading says so.
 - `hours` (12): the window asked of the engine.
 - `live_minutes` (180): a session quiet for longer no longer counts as working.
-- `per_repo` (3): more live sessions than this with an open pull request in one repository is a pile-up.
+- `per_repo` (0, none): a ceiling its owner chooses; more live sessions than this with an open pull request in one
+  repository is then shown as over it. Without it the view counts and judges nothing.
 - `queue_top` (25): how many entries of the queue are kept.
 
 ## Limits of the reading

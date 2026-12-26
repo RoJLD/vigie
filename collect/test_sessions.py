@@ -63,6 +63,12 @@ class Repos(unittest.TestCase):
         self.assertIsNone(shaped(raw(prs=[("me/app", 1)]))[0]["prs"][0]["open"])
 
 
+    def test_without_a_ceiling_nothing_is_over(self):
+        rows = shaped(*[raw(str(i), prs=[("me/app", i)]) for i in range(9)])
+        self.assertEqual([(r["n"], r["over"]) for r in sessions.per_repo(rows, sessions.DEFAULTS["per_repo"])],
+                         [(9, False)])
+
+
 class Queue(unittest.TestCase):
     def test_the_nearest_band_then_what_frees_the_most(self):
         q = sessions.queue_of([

@@ -137,8 +137,13 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       document.getElementById('deplinks').innerHTML = hit.map(c =>
         `<div class="oline" style="border-left-color:var(${gc[c.state]})"><b>${esc(c.name)}</b><br><span class="meta">` +
         [c.removed.length ? 'retirées : ' + c.removed.map(esc).join(', ') : '', c.changed.length ? 'changent : ' + c.changed.map(esc).join(', ') : ''].filter(Boolean).join(' ; ') + '</span></div>').join('') +
-        ((G.links || []).length ? '<h3 class="sub">Liens déclarés à la main</h3>' + G.links.map(l =>
-          `<div class="oline"><b>${esc(l.from)}</b> → <b>${esc(l.to)}</b>${l.why ? `<br><span class="meta">${esc(l.why)}</span>` : ''}</div>`).join('') : '');
+        ((G.links || []).length ? '<h3 class="sub">Les autres liens, déclarés à la main</h3>' + (() => {
+          // one line per source and reason: who it feeds, then why, so twenty links read as a handful of groups
+          const groups = new Map();
+          for (const l of G.links) { const k = l.from + '\n' + l.why; if (!groups.has(k)) groups.set(k, {from: l.from, why: l.why, to: []}); groups.get(k).to.push(l.to); }
+          return [...groups.values()].map(g => `<div class="oline" style="border-left-color:var(${/ensemble/i.test(g.why) ? '--accent' : '--line'})"><b>${esc(g.from)}</b> → ` +
+            g.to.map(t => `<span class="tag">${esc(t)}</span>`).join('') + (g.why ? `<br><span class="meta">${esc(g.why)}</span>` : '') + '</div>').join('');
+        })() : '');
       const k = G.contracts || {};
       document.getElementById('depmeta').textContent = G.error ? '' :
         `${G.files} fichiers changent sur ${G.range} ; sorties de commande : ${k.cli_changed || 0} changées, ${k.cli_new || 0} nouvelles, ${k.cli_removed || 0} retirées ; formats : ${k.other_changed || 0} changés, à regarder à la main. ` +
