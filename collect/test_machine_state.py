@@ -100,6 +100,22 @@ class Runs(unittest.TestCase):
         self.assertEqual(doc["counts"], {"alone": 1, "stuck": 0, "working": 0})
 
 
+class Extensions(unittest.TestCase):
+    ST = {**ST, "extensions": [{"label": "browser", "match": r"browser-mcp", "tool": "plugin_browser"}, {"label": "notes", "match": "notes-mcp", "tool": "notes"}]}
+    TABLE = {1: proc(0, 900, "agent one"), 2: proc(0, 900, "agent two"), 10: proc(1, 800, "npx browser-mcp@latest"),
+             11: proc(10, 799, "node /x/browser-mcp/cli.js", mb=50), 12: proc(11, 798, "helper", mb=5), 20: proc(2, 800, "npx browser-mcp@latest")}
+
+    def test_a_copy_is_the_first_program_and_what_it_started_is_part_of_it(self):
+        use = {"days": {"2026-01-09": {"plugin_browser_browser": 4}}, "complete": True}
+        got = ms.extensions_of(self.TABLE, self.ST, use)
+        self.assertEqual(got[0], {"name": "browser", "copies": 2, "processes": 4, "state": "used", "ram_mb": 75, "calls": 4, "last": "2026-01-09"})
+        self.assertEqual((got[1]["copies"], got[1]["state"], got[1]["calls"]), (0, "unused", 0))
+
+    def test_never_called_is_said_only_once_everything_was_read(self):
+        states = [[e["state"] for e in ms.extensions_of(self.TABLE, self.ST, u)] for u in ({"days": {}, "complete": False}, None)]
+        self.assertEqual(states, [["unknown"] * 2] * 2)
+
+
 class Reads(unittest.TestCase):
     def test_what_was_not_read_is_said(self):
         doc = ms.reading([], None, {**ST, "samples": ""}, NOW)

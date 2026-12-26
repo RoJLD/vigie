@@ -287,6 +287,11 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         runs.map(r => `<tr><td style="text-align:left">${esc(r.label)}</td><td style="text-align:left;color:var(${sc[r.state] || '--muted'})">${esc(sl[r.state] || r.state)}</td><td class="num">${esc(age(r.age_min))}</td><td class="num">${esc(r.processes)}</td><td class="num">${go(r.ram_mb)}</td><td class="num">${esc(r.pid)}</td></tr>`).join('') : '';
       document.getElementById('macrunmeta').textContent = runs === null ? '' : (runs.length ? '« Semble bloqué » : lancé depuis longtemps et aucun usage du processeur pendant le relevé. « Son lanceur n’est plus là » : le programme qui l’a lancé est fermé, ce qui arrive aussi quand on détache un test exprès. ' : 'Aucun test en cours au moment du relevé. ') +
         'Vigie n’arrête rien : c’est à toi de voir.';
+      const ext = MA.extensions || [], el = {used: 'Sert', unused: 'Semble inutile', unknown: 'Usage pas encore lu'}, ec = {used: '--v-verified', unused: '--c-hold', unknown: '--c-draft'};
+      document.getElementById('macext-panel').hidden = !ext.length;
+      document.getElementById('macext').innerHTML = '<tr><th style="text-align:left">Extension</th><th style="text-align:left">Usage</th><th>Copies ouvertes</th><th>Mémoire</th><th>Appels</th><th>Dernier appel</th></tr>' +
+        ext.map(x => `<tr><td style="text-align:left">${esc(x.name)}</td><td style="text-align:left;color:var(${ec[x.state] || '--muted'})">${esc(el[x.state] || x.state)}</td><td class="num">${esc(x.copies)}</td><td class="num">${go(x.ram_mb)}</td><td class="num">${esc(x.calls ?? '·')}</td><td class="num">${x.last ? esc(new Date(x.last + 'T12:00:00').toLocaleDateString('fr-FR', {day: 'numeric', month: 'short'})) : '·'}</td></tr>`).join('');
+      document.getElementById('macextmeta').textContent = `Chaque session ouvre sa propre copie. « Semble inutile » : aucun appel en ${MA.unused_days || 30} jours. La mémoire est une estimation haute, une partie étant partagée entre les copies. Vigie ne désactive rien.`;
       const fam = N ? N.families : [];
       document.getElementById('macfam-panel').hidden = !fam.length;
       document.getElementById('macfam').innerHTML = '<tr><th style="text-align:left">Famille</th><th>Programmes</th><th>Processeur</th><th>Mémoire</th></tr>' +

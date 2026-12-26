@@ -26,6 +26,8 @@ import sys
 import time
 from pathlib import Path
 
+import extension_use
+
 NOW = dt.datetime.now(dt.timezone.utc)
 
 DEFAULTS = {
@@ -38,6 +40,12 @@ DEFAULTS = {
     "watch_seconds": 8,       # between the two reads of the processes
     "stuck_minutes": 60,      # a run at least this old that used no processor between the two reads looks stuck
     "timeout": 90,
+    # [{label, match, tool}]: the extensions agents' sessions open a copy of. `match` finds a copy's command line, `tool`
+    # the name of its server in the transcripts; absent: no table
+    "extensions": [],
+    "transcripts": "",        # a glob of the sessions' transcripts (one JSON object per line); absent: no use is read
+    "unused_days": 30,       # an extension nobody called for that long looks unused
+    "use_seconds": 45,       # the time one pass may spend reading transcripts
     # what a run is: the first pattern found in a command line names it. `helper` patterns are only counted once
     # they have lost whoever started them (a browser without a window that its test left behind)
     "runs": [
@@ -158,7 +166,35 @@ def runs_of(first: dict[int, dict], second: dict[int, dict], now: float, st: dic
     return sorted(out, key=lambda r: (order.index(r["state"]), -r["age_min"]))
 
 
-def reading(samples: list[dict], runs: list[dict] | None, st: dict, now: dt.datetime = NOW, machine: str = "") -> dict:
+def extensions_of(table: dict[int, dict], st: dict, use: dict | None) -> list[dict]:
+    """Per extension: the copies open, their programs and memory, and its last call. A copy is a matching process none of
+    whose parents matches: what it started is part of it."""
+    up = {p: r["ppid"] for p, r in table.items() if r["ppid"] in table and table[r["ppid"]]["start"] <= r["start"]}
+    children: dict[int, list[int]] = {}
+    for p, parent in up.items():
+        children.setdefault(parent, []).append(p)
+    out = []
+    for e in st["extensions"]:
+        rx = re.compile(e["match"], re.I)
+        hits = {p for p, r in table.items() if rx.search(r["cmd"])}
+        roots = []
+        for p in hits:
+            above, q = [], up.get(p)
+            while q is not None and q not in above:
+                above.append(q)
+                q = up.get(q)
+            if not hits.intersection(above):
+                roots.append(p)
+        trees = {t for p in roots for t in tree_of(p, children)}
+        used = extension_use.of(use, e.get("tool", ""))
+        state = "unknown" if used is None or (not used["calls"] and not used["complete"]) else "used" if used["calls"] else "unused"
+        out.append({"name": e["label"], "copies": len(roots), "processes": len(trees), "state": state,
+                    "ram_mb": round(sum(table[t]["ram"] for t in trees) / 2**20), "calls": used and used["calls"], "last": used and used["last"]})
+    return sorted(out, key=lambda x: (-x["ram_mb"], x["name"]))
+
+
+def reading(samples: list[dict], runs: list[dict] | None, st: dict, now: dt.datetime = NOW, machine: str = "",
+            extensions: list[dict] | None = None) -> dict:
     errors = []
     if not samples:
         errors.append("historique non lu : " + ("aucun point sur la période" if st["samples"] else
@@ -170,7 +206,8 @@ def reading(samples: list[dict], runs: list[dict] | None, st: dict, now: dt.date
     counts = {k: sum(r["state"] == k for r in runs or []) for k, _ in STATES}
     return {"at": now.isoformat(timespec="minutes"), "machine": machine, "states": STATES,
             "limits": {"cpu": st["high_cpu"], "mem": st["high_memory"]}, "now": now_of(samples, now, st),
-            "history": history_of(samples, now, st), "runs": runs, "counts": counts, "errors": errors}
+            "history": history_of(samples, now, st), "runs": runs, "counts": counts, "errors": errors,
+            "unused_days": st["unused_days"], "extensions": extensions}
 
 
 # ---------------------------------------------------------------- reads
@@ -250,9 +287,12 @@ def main() -> int:
     time.sleep(st["watch_seconds"] if first else 0)
     second = processes(st["timeout"]) if first else {}
     runs = runs_of(first, second, time.time(), st, os.getpid()) if second else None
-    doc = reading(samples, runs, st, machine=platform.node())
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    use = (extension_use.refresh(out, st["transcripts"], int(st["unused_days"]), st["use_seconds"], NOW)
+           if st["extensions"] and st["transcripts"] else None)
+    extensions = extensions_of(second, st, use) if st["extensions"] and second else None
+    doc = reading(samples, runs, st, machine=platform.node(), extensions=extensions)
     (out / "machine.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     c = doc["counts"]
     print(f"machine: {len(samples)} samples; runs: {c['working']} working, {c['stuck']} stuck, {c['alone']} alone"
