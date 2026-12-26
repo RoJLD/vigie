@@ -142,6 +142,27 @@ details.unread li b { color: var(--ink); font-weight: 600; margin-right: 4px; }
 #covgrid { width: 100%; }
 #covgrid td.why { min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; padding: 0 8px 10px 24px; }
 #covgrid tr:has(+ tr.whyrow) td { border-bottom: 0; padding-bottom: 4px; }
+/* full red is kept for what asks for an action: a refused cell is outlined, and a verdict has a sign beside its colour */
+.kc.phantom { background: transparent; border-color: var(--v-phantom); color: var(--v-phantom); }
+i.sign { display: inline-block; width: 16px; margin-right: 5px; font-style: normal; font-weight: 700; text-align: center; background: transparent !important; }
+.chip i.sign { width: 14px; height: auto; margin-right: 0; }
+/* the home: the chain in small, the cards, then one line for what is not seen */
+.pipe.mini .stage { padding: 8px 10px; }
+.pipe.mini .stage .n { font-size: 18px; }
+.pipe.mini .stage .l { font-size: 12px; margin-top: 2px; }
+.pipe.mini .stage .u { display: none; }
+.card ul.lead li b { font-size: 18px; }
+#blind.warn { color: var(--c-conflict); }
+/* the pills of a view's first line share one height, and the page ends clear of the floating buttons */
+details.unread { display: inline-flex; }
+.shell main { padding-bottom: 96px; }
+/* a narrow window: the first line wraps under the title, a wide table scrolls inside its panel, never the page */
+.head { flex-wrap: wrap; row-gap: 8px; }
+.shell main { overflow-x: clip; }
+.panel { min-width: 0; max-width: 100%; }
+.panel > table, .panel > .gridwrap { display: block; overflow-x: auto; max-width: 100%; }
+#covgrid { display: table; }
+@media (max-width: 620px) { .stage { min-width: 92px; margin-right: 14px; } .stage:not(:last-child)::after { right: -11px; width: 8px; height: 8px; } }
 /* sessions in parallel */
 .gridwrap { overflow-x: auto; }
 #sesgrid { width: 100%; }

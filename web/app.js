@@ -160,13 +160,21 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     if (C) {
       const vc = {}; for (const r of C.repos) vc[r.verdict] = (vc[r.verdict] || 0) + 1;
       const vs = C.verdicts.filter(([k]) => vc[k]);
+      const SIGN = {phantom: '✕', none: '∅', declared: '◌', stale: '◷', verified: '✓'};
       document.getElementById('covbar').innerHTML = vs.map(([k, l]) => `<span style="flex:${vc[k]};background:var(--v-${k})" title="${esc(l)} : ${vc[k]}"></span>`).join('');
-      document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i style="background:var(--v-${k})"></i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
-      const word = {runs: 'tourne', phantom: 'fantôme', declared: 'déclarée', none: '·'};
+      document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i class="sign" style="color:var(--v-${k})">${SIGN[k] || ''}</i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
+      const word = {runs: 'tourne', phantom: 'refusée', declared: 'déclarée', none: '·'};
+      // a reason many repositories share is said once, above the table: «  N workflow(s) … : <the host's words> ; … »
+      const told = r => { const m = /^(.*?) : (.+?)(?: ; (.*))?$/.exec(r.why || ''); return m ? {head: m[1], said: m[2], tail: m[3] || ''} : null; };
+      const saidBy = {}; for (const r of C.repos) { const t = told(r); if (t) saidBy[t.said] = (saidBy[t.said] || 0) + 1; }
+      const common = Object.entries(saidBy).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]);
+      const rest = r => { const t = told(r); return t && common.some(([w]) => w === t.said) ? [t.head, t.tail].filter(Boolean).join(' ; ') : r.why; };
+      document.getElementById('covcommon').innerHTML = common.map(([w, n]) =>
+        `<div class="oline" style="border-left-color:var(--v-phantom)"><b>${esc(n)} dépôts, une seule cause, à régler chez l’hébergeur</b><br><span class="meta">${esc(w)}</span></div>`).join('');
       document.getElementById('covgrid').innerHTML = '<tr><th>Dépôt</th>' + C.kinds.map(([, l]) => `<th>${esc(l)}</th>`).join('') + '</tr>' +
-        C.repos.map(r => `<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;background:var(--v-${r.verdict})"></i><a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
+        C.repos.map(r => `<tr><td><i class="sign" style="color:var(--v-${esc(r.verdict)})">${SIGN[r.verdict] || ''}</i><a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
           C.kinds.map(([k]) => `<td><span class="kc ${esc(r.kinds[k])}">${word[r.kinds[k]] || esc(r.kinds[k])}</span></td>`).join('') + '</tr>' +
-          (r.why ? `<tr class="whyrow"><td class="why" colspan="${C.kinds.length + 1}">${esc(r.why)}</td></tr>` : '')).join('');
+          (rest(r) ? `<tr class="whyrow"><td class="why" colspan="${C.kinds.length + 1}">${esc(rest(r))}</td></tr>` : '')).join('');
     }
 
     const shown = rows.filter(r => (!state.cat || r.cat === state.cat) && (!state.repo || r.repo === state.repo));
@@ -267,20 +275,18 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
           (topHolds.map(([w, c]) => li(c + ' PR', esc(w))).join('') || '<li>Aucun geste attendu.</li>') + `</ul><p class="note">Ces gestes sont ceux écrits à la main dans les réglages de la collecte.</p><a class="go" href="#pr">Voir les PR retenues</a></div>`) +
       `<div class="card" style="border-top-color:var(--c-free)"><h3>Ce qui peut partir maintenant</h3><div class="big" style="color:var(--c-free)">${n(['free'])}</div><ul>` +
         li(n(['free']), 'PR prêtes, voie libre') + li(n(['ordered']), 'PR prêtes, à passer dans l\'ordre') +
-        bigConvoys.map(([r, s]) => li(s, 'en convoi dans ' + esc(r))).join('') + `</ul><a class="go" href="#pr">Voir les convois</a></div>` +
-      `<div class="card" style="border-top-color:var(--v-phantom)"><h3>Ce qui cloche</h3><div class="big" style="color:var(--v-phantom)">${(phantom ? 1 : 0) + (alerts ? 1 : 0) + (late.length ? 1 : 0) + (gapsBackup ? 1 : 0)}</div><ul>` +
+        bigConvoys.map(([r, s]) => li(s, '<span title="Plusieurs PR du même dépôt, prêtes, qui se touchent : à fusionner l’une après l’autre">à la suite</span> dans ' + esc(r))).join('') + `</ul><a class="go" href="#pr">Voir les convois</a></div>` +
+      `<div class="card" style="border-top-color:var(--v-phantom)"><h3>Ce qui cloche</h3><ul class="lead">` +
         (phantom ? li(phantom, 'dépôts dont l’hébergeur refuse de lancer la CI') : '') + (late.length ? li(late.length, 'dépôts fusionnés mais pas appliqués ici') : '') +
         (alerts ? li(alerts, 'alertes ouvertes du moteur') : '') + (gapsBackup ? li(gapsBackup, 'manques dans les sauvegardes') : '') +
-        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a></div>` +
-      (() => {
-        const blind = unread.map(s => li(esc(s.name), 'source non lue')).concat(
-          (D.missing || []).map(m => li('Absent', 'le relevé « ' + esc(FILES[m] || m) + ' »')),
-          old.map(k => li(ago(hours(k)), 'depuis le dernier relevé « ' + esc(FILES[k]) + ' »')),
-          (D.runners ? D.runners.unread : []).map(u => li(esc(u.name), 'machines de CI non lues')));
-        return `<div class="card"><h3>Ce que Vigie ne voit pas</h3><div class="big" style="color:var(--muted)">${blind.length}</div><ul>` +
-          (blind.join('') || '<li>Toutes les sources réglées ont répondu.</li>') +
-          `</ul><p class="note">Un relevé est une photo prise par la collecte : Vigie ne lit rien d'elle-même.</p><a class="go" href="#reglages">Voir d'où viennent les relevés</a></div>`;
-      })();
+        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a></div>`;
+    const blind = unread.map(u => u.name + ' (source non lue)').concat(
+      (D.missing || []).map(m => 'le relevé « ' + (FILES[m] || m) + ' » (absent)'),
+      old.map(k => 'le relevé « ' + FILES[k] + ' » (vieux de ' + ago(hours(k)) + ')'),
+      (D.runners ? D.runners.unread : []).map(u => u.name + ' (machines de CI non lues)'));
+    const K = D.collect, kfail = K && (K.failed || []).length ? ' La dernière collecte a échoué sur : ' + K.failed.join(', ') + '.' : '';
+    document.getElementById('blind').textContent = (blind.length ? 'Ce que Vigie ne voit pas : ' + blind.join(' ; ') + '.' : 'Toutes les sources réglées ont répondu.') + kfail;
+    document.getElementById('blind').classList.toggle('warn', !!kfail);
 
     // flow: the pipeline
     const merged = sum(Object.values(D.flow || {}).map(sum));
@@ -290,6 +296,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     const worst = Math.max(...stages.slice(0, 2).map(s => s[0]));
     document.getElementById('pipe').innerHTML = stages.map(([v, l, u, k], i) =>
       `<div class="stage ${k === 'moving' ? 'moving' : (k === 'stuck' && i < 2 && v === worst && v ? 'stuck' : '')}"><div class="n">${i === 3 && v >= 1000 ? '≥ ' : ''}${esc(Number(v).toLocaleString('fr-FR'))}</div><div class="l">${esc(l)}</div><div class="u">${esc(u)}</div></div>`).join('');
+    // the same chain, small, on the home: where the work is stuck is the first thing to see
+    document.getElementById('homepipe').innerHTML = document.getElementById('pipe').innerHTML;
     document.getElementById('pipenote').textContent = (topHolds[0] ? `Le plus gros bouchon : ${topHolds[0][1]} PR derrière un seul geste (${topHolds[0][0]}). ` : '') +
       'Les unités changent le long de la chaîne : des branches, puis des PR, puis des commits.';
 
@@ -342,6 +350,14 @@ fetch("/api/readings", { cache: "no-store" })
     where.textContent = missing.length
       ? "Relevés absents : " + missing.map((m) => FILES[m] || m).join(", ") + ". Les autres sont affichés."
       : "Tous les relevés sont là. Ils sont écrits par les scripts de collecte, jamais par cette app.";
+    const K = D.collect;
+    if (K) {
+      const at = (s) => new Date(s).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+      where.textContent += K.ended
+        ? ` Dernière collecte terminée le ${at(K.ended)}` + (K.failed.length ? `, en échec sur : ${K.failed.join(", ")}.` : ", sans échec.")
+        : ` Une collecte est en cours depuis le ${at(K.started)}, ou s'est arrêtée avant la fin.`;
+      where.textContent += " Pour la planifier ou l'arrêter : python collect/schedule.py.";
+    }
     if (missing.includes("tower")) {
       nothing("Le relevé des PR n'a pas encore été écrit. Lance la collecte (python collect/run_all.py), puis indique son dossier de sortie dans data/vigie.json, clé « readings », ou dans la variable VIGIE_READINGS.");
       return;

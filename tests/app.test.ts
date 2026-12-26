@@ -93,6 +93,12 @@ describe("app", () => {
     expect([a.train.untagged, b.train.untagged]).toEqual([48, 2]);
   });
 
+  it("says what the last collection failed to read", async () => {
+    const body = await read({ collect: { started: "a", ended: "b", mode: "auto", ran: ["tower.py"], failed: ["tower.py"] } });
+    expect(body.collect).toEqual({ started: "a", ended: "b", mode: "auto", failed: ["tower.py"] });
+    expect((await read({})).collect).toBeNull();
+  });
+
   it("treats a file a collector is still writing as missing", async () => {
     const body = await read({ tower: "{\"rows\": [" });
     expect(body.missing).toContain("tower");

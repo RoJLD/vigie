@@ -138,6 +138,12 @@ function sessions(s: Json | null): Json | null {
   };
 }
 
+// The last pass of the collectors (run_all.py): when, and which scripts failed. Not a reading: its absence is not said.
+function collect(c: Json | null): Json | null {
+  if (!c) return null;
+  return { ...pick(c, ["started", "ended", "mode"]), failed: Array.isArray(c.failed) ? c.failed.map(String) : [] };
+}
+
 export function readings(dir: string): Json {
   const raw = Object.fromEntries(FILES.map((name) => [name, load(join(dir, `${name}.json`))])) as Record<(typeof FILES)[number], Json | null>;
   const tower = raw.tower;
@@ -153,6 +159,7 @@ export function readings(dir: string): Json {
     security: security(raw.security),
     ops: ops(raw.ops),
     sessions: sessions(raw.sessions),
+    collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };
 }

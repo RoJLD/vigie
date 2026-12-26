@@ -64,7 +64,7 @@ Absent, the defaults below apply.
 { "at": "2026-12-25T19:56+00:00", "title": "...",
   "settings": {"active_days", "fresh_days", "phantom_seconds", "runs_sampled"},
   "kinds":    [["test", "Tests"], ...],            // column order and labels
-  "verdicts": [["phantom", "Fantôme : ..."], ...], // sorting order (worst first) and labels
+  "verdicts": [["phantom", "Refusée : ..."], ...], // sorting order (worst first) and labels
   "sources":  [{"name", "type", "count", "error"}],
   "repos": [{
      "source", "repo", "url", "private" (true, false or null), "pushed" (days), "default",
