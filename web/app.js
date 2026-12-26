@@ -1,7 +1,7 @@
 // Vigie's page: one read of its own server (/api/readings: what the collectors left as files), drawn as views.
 // Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
 // with the server off it says so and shows nothing old.
-const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions" };
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances" };
 
 function start(D) {
   D.title = "Vigie";
@@ -109,6 +109,42 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       document.getElementById('matmeta').textContent = S.matrix_error ? 'Comparaison non faite : ' + S.matrix_error : M.length ? '' : 'Comparaison non faite : aucune matrice configurée.';
     }
 
+    // dependencies: the provider on the left, each project on the right, the link as thick as the commands it calls
+    const G = D.dependencies;
+    document.getElementById('dep-panel').hidden = !G;
+    if (G) {
+      const gc = {removed: '--v-phantom', changed: '--c-hold', safe: '--v-verified', none: '--c-draft', missing: '--c-draft'};
+      const cs = G.consumers || [], cn = G.counts || {};
+      const wait = (cn.removed || 0) + (cn.changed || 0);
+      document.getElementById('dephead').textContent = 'Qui attend la prochaine release' + (G.provider ? ' de ' + G.provider : '');
+      document.getElementById('depsay').textContent = G.error ? 'Non calculé : ' + G.error
+        : wait ? `${wait} projet${wait > 1 ? 's' : ''} sur ${cs.length} attend${wait > 1 ? 'ent' : ''} vraiment cette release : une commande qu’${wait > 1 ? 'ils appellent' : 'il appelle'} change. Les ${cs.length - wait} autres peuvent avancer sans elle.`
+        : `Aucun des ${cs.length} projets n’attend cette release : aucune commande qu’ils appellent ne change. Tous peuvent avancer sans elle.`;
+      document.getElementById('deplegend').innerHTML = (G.states || []).filter(([k]) => cn[k]).map(([k, l]) =>
+        `<span class="chip" style="cursor:default"><i style="background:var(${gc[k]})"></i>${esc(l)} <span class="num">${esc(cn[k])}</span></span>`).join('');
+      const row = 34, top = 14, H = Math.max(120, top * 2 + cs.length * row), W = 800, x0 = 200, x1 = 500, mid = H / 2;
+      const rmax = Math.max(1, ...cs.map(c => c.reads || 0));
+      document.getElementById('depgraph').innerHTML = cs.length ? `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Le fournisseur et les projets qui l’appellent" style="width:100%;max-width:${W}px;height:auto;font:13px var(--sans)">` +
+        cs.map((c, i) => { const y = top + i * row + row / 2, w = c.reads ? 1.5 + 9 * Math.sqrt(c.reads / rmax) : 1;
+          return `<path d="M${x0},${mid} C${(x0 + x1) / 2},${mid} ${(x0 + x1) / 2},${y} ${x1},${y}" fill="none" stroke="var(${gc[c.state] || '--line'})" stroke-width="${w.toFixed(1)}" ${c.reads ? '' : 'stroke-dasharray="3 5"'} opacity="${c.reads ? .8 : .45}"><title>${esc(c.name)} : ${esc(c.reads || 0)} commandes appelées</title></path>` +
+            `<circle cx="${x1}" cy="${y}" r="5" fill="var(${gc[c.state] || '--line'})"/>` +
+            `<text x="${x1 + 12}" y="${y + 4}" fill="var(--ink)">${esc(c.name)}</text>` +
+            `<text x="${W - 4}" y="${y + 4}" text-anchor="end" fill="var(--muted)" style="font:12px var(--mono)">${c.state === 'missing' ? 'absent' : esc(c.reads || 0) + ' cmd'}</text>`; }).join('') +
+        `<rect x="14" y="${mid - 22}" width="${x0 - 14}" height="44" rx="6" fill="var(--panel)" stroke="var(--ink)"/>` +
+        `<text x="${(x0 + 14) / 2}" y="${mid - 2}" text-anchor="middle" fill="var(--ink)" style="font-weight:600">${esc(G.provider)}</text>` +
+        `<text x="${(x0 + 14) / 2}" y="${mid + 14}" text-anchor="middle" fill="var(--muted)" style="font:11px var(--mono)">${esc(G.range)}</text></svg>` : '';
+      const hit = cs.filter(c => c.state === 'removed' || c.state === 'changed');
+      document.getElementById('deplinks').innerHTML = hit.map(c =>
+        `<div class="oline" style="border-left-color:var(${gc[c.state]})"><b>${esc(c.name)}</b><br><span class="meta">` +
+        [c.removed.length ? 'retirées : ' + c.removed.map(esc).join(', ') : '', c.changed.length ? 'changent : ' + c.changed.map(esc).join(', ') : ''].filter(Boolean).join(' ; ') + '</span></div>').join('') +
+        ((G.links || []).length ? '<h3 class="sub">Liens déclarés à la main</h3>' + G.links.map(l =>
+          `<div class="oline"><b>${esc(l.from)}</b> → <b>${esc(l.to)}</b>${l.why ? `<br><span class="meta">${esc(l.why)}</span>` : ''}</div>`).join('') : '');
+      const k = G.contracts || {};
+      document.getElementById('depmeta').textContent = G.error ? '' :
+        `${G.files} fichiers changent sur ${G.range} ; sorties de commande : ${k.cli_changed || 0} changées, ${k.cli_new || 0} nouvelles, ${k.cli_removed || 0} retirées ; formats : ${k.other_changed || 0} changés, à regarder à la main. ` +
+        'L’épaisseur d’un lien suit le nombre de commandes appelées ; un pointillé, aucun appel trouvé. Lu dans git, sur cette machine, sans rien télécharger.';
+    }
+
     // sessions in parallel, and the owner's queue: what the engine says, kept and sorted by the collector
     const X = D.sessions;
     document.getElementById('ses-panel').hidden = !X;
@@ -210,7 +246,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
   // ---- the app: navigation, home, flow
   (function () {
-    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["reglages", "Réglages"]];
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["reglages", "Réglages"]];
     const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
     const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
     const n = cats => rows.filter(r => cats.includes(r.cat)).length;
@@ -233,8 +269,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
     // photograph taken by the collectors, so an old one is said old, never shown as the present.
     const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
-      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at};
-    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions']};
+      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at};
+    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies']};
     const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
     const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
     const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
@@ -325,7 +361,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
-    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at].join('|');
+    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at].join('|');
     const seen = stamp(D);
     setInterval(() => {
       route();

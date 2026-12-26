@@ -28,7 +28,7 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies"]);
   });
 
   it("gives the sessions and the queue cut down, without a session's ids", async () => {

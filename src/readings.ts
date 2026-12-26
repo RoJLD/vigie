@@ -19,7 +19,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -138,6 +138,14 @@ function sessions(s: Json | null): Json | null {
   };
 }
 
+// Names of projects and of the commands that change, nothing of a checkout's path.
+const dependencies = (d: Json | null): Json | null =>
+  d && {
+    ...pick(d, ["at", "states", "provider", "error", "range", "files", "contracts", "counts"]),
+    consumers: rows(d.consumers).map((c) => pick(c, ["name", "state", "reads", "declared", "changed", "removed"])),
+    links: rows(d.links).map((l) => pick(l, ["from", "to", "why"])),
+  };
+
 // The last pass of the collectors (run_all.py): when, and which scripts failed. Not a reading: its absence is not said.
 function collect(c: Json | null): Json | null {
   if (!c) return null;
@@ -159,6 +167,7 @@ export function readings(dir: string): Json {
     security: security(raw.security),
     ops: ops(raw.ops),
     sessions: sessions(raw.sessions),
+    dependencies: dependencies(raw.dependencies),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };
