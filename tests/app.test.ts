@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { readingsDir, unitsSetting } from "../src/readings.ts";
+import { bottlenecksFile, readingsDir, unitsSetting } from "../src/readings.ts";
 
 // Made-up readings: no real repository, account or host is ever written in this repo.
 function folder(files: Record<string, unknown>): string {
@@ -151,6 +151,37 @@ describe("app", () => {
     const root = mkdtempSync(join(tmpdir(), "vigie-root-"));
     expect(unitsSetting(root, {})).toBeNull();
     expect(unitsSetting(root, { VIGIE_UNITS: "D:/hub/units.json" })).toEqual({ file: "D:/hub/units.json", maxHours: 6 });
+  });
+
+  it("shows the ranking another tool wrote, cut down, and tells none set from one it cannot read", async () => {
+    const seen = { key: "a:b", family: "projects", title: "Slow build", measure: "50 min", value: 50, lost_h: 2, goal: null, goal_name: "Ship", item: null, item_status: null, remedy: "Cache it", path: "/home/someone" };
+    const dir = folder({
+      ranking: { v: 1, at: "2026-01-10T06:00:00Z", host: "laptop", window_days: 7, kept: [seen, { ...seen, key: "c", goal: "ms-ship" }], others: [{ ...seen, aside: true }],
+        coverage: [{ project: "app", speed: ["CI"], prs: 3 }, { project: "site", speed: [], prs: null }], unread: { Cost: "partial ledger" } },
+      broken: "{\"kept\": [",
+      other: { at: "2026-01-10T06:00:00Z", rows: [] },
+    });
+    const ask = async (file: string | null) => {
+      const res = await createApp({ readings: dir, units: null, bottlenecks: file && join(dir, file) }).request("/api/readings");
+      return ((await res.json()) as { bottlenecks: { state: string; kept: { goal_name: string | null }[]; others: unknown[]; projects: unknown[]; unread: unknown[] } }).bottlenecks;
+    };
+    const got = await ask("ranking.json");
+    expect(got.kept.map((f) => f.goal_name)).toEqual([null, "Ship"]); // a goal already reached is not said
+    expect(got).toMatchObject({ state: "read", host: "laptop", window_days: 7, others: [{ title: "Slow build", aside: true }], unread: [{ what: "Cost", why: "partial ledger" }] });
+    expect(got.projects).toEqual([{ project: "app", speed: ["CI"] }, { project: "site", speed: [] }]);
+    expect(JSON.stringify(got)).not.toContain("someone");
+    for (const file of ["broken.json", "other.json", "absent.json"]) expect(await ask(file)).toEqual({ state: "unread" });
+    expect(await ask(null)).toEqual({ state: "unset" });
+    expect((await read({})).missing).not.toContain("bottlenecks"); // nobody has to set one
+  });
+
+  it("finds the ranking from the environment, then from data/vigie.json", () => {
+    const root = mkdtempSync(join(tmpdir(), "vigie-root-"));
+    expect(bottlenecksFile(root, {})).toBeNull();
+    mkdirSync(join(root, "data"));
+    writeFileSync(join(root, "data", "vigie.json"), JSON.stringify({ bottlenecks: "data/ranking.json" }));
+    expect(bottlenecksFile(root, {})).toBe(join(root, "data/ranking.json"));
+    expect(bottlenecksFile(root, { VIGIE_BOTTLENECKS: "D:/tool/report.json" })).toBe("D:/tool/report.json");
   });
 
   it("says what the last collection failed to read", async () => {

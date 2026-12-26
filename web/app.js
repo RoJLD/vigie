@@ -1,7 +1,7 @@
 // Vigie's page: one read of its own server (/api/readings: what the collectors left as files), drawn as views.
 // Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
 // with the server off it says so and shows nothing old.
-const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", inventory: "l'inventaire", machine: "la charge de la machine" };
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", inventory: "l'inventaire", machine: "la charge de la machine", bottlenecks: "le classement des goulots" };
 
 // What went wrong in the last collection, in sentences: empty when nothing did.
 const passAt = (s) => new Date(s).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
@@ -271,6 +271,30 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         ((V.unread || []).length ? '<h3 class="sub">Ce que l’inventaire ne lit pas</h3>' + V.unread.map(u => `<div class="oline"><b>${esc(u.what)}</b>${u.why ? `<br><span class="meta">${esc(u.why)}</span>` : ''}</div>`).join('') : '');
     }
 
+    // the bottlenecks: another tool's ranking, drawn as it is, each with its remedy and who carries it
+    const B = D.bottlenecks || {state: 'unset'}, by = id => document.getElementById(id);
+    by('botsay').textContent = B.state === 'unset' ? 'Aucun classement réglé : nommer son fichier dans data/vigie.json, clé « bottlenecks ».'
+      : B.state === 'unread' ? 'Le classement est réglé, mais son fichier est absent ou illisible.' : B.kept.length ? '' : 'Aucun goulot dans ce qui a pu être mesuré.';
+    if (B.state === 'read') {
+      const fam = {speed: 'Vitesse et ressources', projects: 'Apps et CI des projets', flow: 'Flux de travail', cost: 'Tokens et coût'};
+      const its = {todo: 'à faire', doing: 'en cours', blocked: 'bloqué', done: 'déjà fermé', dropped: 'abandonné'};
+      const lost = f => f.lost_h >= 0.05 ? (Math.round(f.lost_h * 10) / 10).toLocaleString('fr-FR') + ' h' : '';
+      by('bothead').textContent = 'Ce qui ralentit le plus' + (B.host ? ' : vu depuis ' + B.host : '');
+      by('botlist').innerHTML = B.kept.map((f, i) =>
+        `<div class="oline" style="margin-top:12px;border-left-color:var(${f.goal_name ? '--v-phantom' : '--c-hold'})"><b>${i + 1}. ${esc(f.title)}</b> <span class="meta">${esc(fam[f.family] || f.family || '')}</span>` +
+        (f.goal_name ? `<br><span style="color:var(--v-phantom)">Bloque un jalon en cours : ${esc(f.goal_name)}</span>` : '') +
+        `<br>${esc(f.measure || '')}` + (lost(f) ? `<br><span class="meta">Environ <span class="num">${esc(lost(f))}</span> par semaine ${esc(f.lost_is || 'd’attente, toutes sessions cumulées')}</span>` : '') +
+        `<br><b style="font-weight:600">Remède :</b> ${esc(f.remedy || 'à trouver')}` +
+        `<br><span class="meta">${f.item ? `Suivi par ${esc(f.item)}${its[f.item_status] ? ' (' + its[f.item_status] + ')' : ''}` : 'Pas encore au backlog'}</span></div>`).join('');
+      const seen = B.projects.filter(p => p.speed.length).length;
+      by('botmeta').textContent = `Mesuré sur ${B.window_days || '?'} jours.` + (B.projects.length ? ` Vitesse connue pour ${seen} lignes sur ${B.projects.length} de la liste des projets.` : '') + ' Classement fait par un autre outil : Vigie le montre, elle ne le calcule pas.';
+      by('botothers-panel').hidden = !B.others.length;
+      by('botothers').innerHTML = '<tr><th style="text-align:left">Goulot</th><th style="text-align:left">Mesure</th><th>Par semaine</th></tr>' + B.others.map(f =>
+        `<tr><td style="text-align:left;white-space:normal">${esc(f.title)}${f.aside ? ' <span class="meta">(écarté)</span>' : ''}</td><td style="text-align:left;white-space:normal;font-size:12.5px;color:var(--muted)">${esc(f.measure || '')}</td><td class="num">${esc(lost(f) || '·')}</td></tr>`).join('');
+      by('botblind-panel').hidden = !B.unread.length;
+      by('botblind').innerHTML = B.unread.map(u => `<div class="oline"><b>${esc(u.what)}</b><br><span class="meta">${esc(u.why)}</span></div>`).join('');
+    }
+
     // the machine under load: the last day by hour, the test runs and whether each still works, the heaviest families
     const MA = D.machine;
     document.getElementById('mac-panel').hidden = !MA;
@@ -410,7 +434,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
   // ---- the app: navigation, home, flow
   (function () {
-    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["machine", "Machine"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["goulots", "Goulots"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["machine", "Machine"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
     const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
     const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
     const n = cats => rows.filter(r => cats.includes(r.cat)).length;
@@ -433,8 +457,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
     // photograph taken by the collectors, so an old one is said old, never shown as the present.
     const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
-      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at, machine: D.machine && D.machine.at};
-    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory'], machine: ['machine']};
+      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at, machine: D.machine && D.machine.at, bottlenecks: D.bottlenecks && D.bottlenecks.at};
+    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory'], machine: ['machine'], goulots: ['bottlenecks']};
     const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
     const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
     const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
@@ -526,7 +550,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
-    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at, d.inventory && d.inventory.at, d.machine && d.machine.at].join('|');
+    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at, d.inventory && d.inventory.at, d.machine && d.machine.at, d.bottlenecks && d.bottlenecks.at].join('|');
     const seen = stamp(D);
     setInterval(() => {
       route();

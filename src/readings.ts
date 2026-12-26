@@ -243,7 +243,33 @@ function unitsFrom(setting: UnitsSetting | null, now: number): Json | null {
   return { ...doc, at: said };
 }
 
-export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now()): Json {
+// What slows the owner the most, ranked by another tool (vigie.bottlenecks/v1, docs/collect/BOTTLENECKS.md): Vigie draws
+// it and ranks nothing. Its file is VIGIE_BOTTLENECKS, else "bottlenecks" in data/vigie.json; without either, the view
+// says that none is set, and it is not a missing reading.
+export function bottlenecksFile(root: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  const local = load(join(root, "data", "vigie.json")) ?? {};
+  const file = (env.VIGIE_BOTTLENECKS ?? "").trim() || (typeof local.bottlenecks === "string" ? local.bottlenecks.trim() : "");
+  return file ? (isAbsolute(file) ? file : join(root, file)) : null;
+}
+
+function bottlenecks(file: string | null): Json {
+  if (!file) return { state: "unset" };
+  const b = load(file);
+  if (!b || !Array.isArray(b.kept) || !Number.isFinite(Date.parse(String(b.at)))) return { state: "unread" };
+  const row = (f: Json) => pick(f, ["key", "family", "title", "measure", "lost_h", "lost_is", "goal_name", "item", "item_status", "remedy"]);
+  const unread = b.unread && typeof b.unread === "object" ? (b.unread as Json) : {};
+  return {
+    state: "read",
+    ...pick(b, ["at", "host", "window_days"]),
+    // the goal's name is said only when the bottleneck holds it up now
+    kept: rows(b.kept).map((f) => ({ ...row(f), goal_name: f.goal ? (f.goal_name ?? f.goal) : null })),
+    others: rows(b.others).map((f) => ({ ...pick(f, ["title", "measure", "lost_h"]), aside: Boolean(f.aside) })),
+    projects: rows(b.coverage).map((p) => ({ project: p.project ?? null, speed: Array.isArray(p.speed) ? p.speed.map(String) : [] })),
+    unread: Object.entries(unread).map(([what, why]) => ({ what, why: String(why) })),
+  };
+}
+
+export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now(), ranking: string | null = null): Json {
   const raw = Object.fromEntries(FILES.map((name) => [name, load(join(dir, `${name}.json`))])) as Record<(typeof FILES)[number], Json | null>;
   const elsewhere = unitsFrom(units, now);
   if (elsewhere) raw.inventory = { ...elsewhere, from: "hub" };
@@ -264,6 +290,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     engine: raw.engine && pick(raw.engine, ["at", "repo", "branch", "days", "guards", "main", "errors"]),
     inventory: inventory(raw.inventory),
     machine: machine(raw.machine),
+    bottlenecks: bottlenecks(ranking),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };

@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import { health } from "./health.ts";
-import { readingsDir, readings, unitsSetting, type UnitsSetting } from "./readings.ts";
+import { bottlenecksFile, readingsDir, readings, unitsSetting, type UnitsSetting } from "./readings.ts";
 
 export interface AppOptions {
   // The folder the collectors write their readings in. Without it: where readingsDir says for this app's folder.
@@ -12,6 +12,8 @@ export interface AppOptions {
   // The state of the units computed elsewhere, read in place of the inventory when recent. Without it: where
   // unitsSetting says for this app's folder; null: none.
   units?: UnitsSetting | null;
+  // The ranking of the bottlenecks another tool writes. Without it: where bottlenecksFile says; null: none.
+  bottlenecks?: string | null;
 }
 
 // This app's folder: this file is src/app.ts when run from the sources, and dist/server.js once bundled; both are one
@@ -21,13 +23,14 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export function createApp(options: AppOptions = {}): Hono {
   const dir = options.readings ?? readingsDir(ROOT);
   const units = options.units === undefined ? unitsSetting(ROOT) : options.units;
+  const ranking = options.bottlenecks === undefined ? bottlenecksFile(ROOT) : options.bottlenecks;
   const app = new Hono();
   app.get("/api/health", (c) => c.json(health()));
   // Everything the page draws, in one read. It names the owner's repositories and where they are least protected:
   // never kept by the page or a proxy.
   app.get("/api/readings", (c) => {
     c.header("Cache-Control", "no-store");
-    return c.json(readings(dir, units));
+    return c.json(readings(dir, units, Date.now(), ranking));
   });
   return app;
 }
