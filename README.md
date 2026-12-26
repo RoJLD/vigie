@@ -15,6 +15,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 |---|---|
 | Aujourd'hui | What waits for me, what can go now, what is wrong |
 | Flux | From written code to running code, stage by stage, then repo by repo (sorted, filtered: made for many repos) |
+| Goulots | What slows the most, in order, with a remedy and who carries it: another tool's ranking, when one is set |
 | Sessions | Who works on what right now, which repository the agents crowd, what waits on the owner and frees the most |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
 | Releases | The release train: who waits for a tag, who is late, the pins |
@@ -62,6 +63,9 @@ less than `units_max_hours` old (6); otherwise the view shows this repository's 
 over the file's own: a reading whose last run failed is not shown. The
 collection runs that tool's command in place of `inventory_state.py` when `inventory.elsewhere` names one
 (`{"cmd": [...], "cwd": "..."}`), and falls back to it when the command fails.
+
+The Goulots view shows a ranking of bottlenecks written by another tool: name its file in `VIGIE_BOTTLENECKS`, or in
+`bottlenecks` of `data/vigie.json`. Vigie ranks nothing itself; the shape it reads is in `docs/collect/BOTTLENECKS.md`.
 
 ## The collectors
 
