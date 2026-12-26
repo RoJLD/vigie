@@ -137,6 +137,23 @@
     <h2 id="opshead">Fusionné, appliqué, sauvegardé</h2>
     <div id="ops" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px 28px"></div>
   </section>
+  <section data-v="machine" id="mac-panel" hidden>
+    <div class="panel" style="margin-bottom:20px">
+      <h2 id="machead">La charge de cette machine</h2>
+      <div id="macnow" style="display:flex;flex-wrap:wrap;gap:14px 36px;margin-bottom:14px"></div>
+      <div id="machours" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px 28px"></div>
+      <p class="meta" id="macmeta" style="margin:10px 0 0"></p>
+    </div>
+    <div class="panel" style="margin-bottom:20px">
+      <h2>Les tests lancés ici</h2>
+      <div class="gridwrap"><table id="macruns" style="width:100%"></table></div>
+      <p class="meta" id="macrunmeta" style="margin:10px 0 0"></p>
+    </div>
+    <div class="panel" id="macfam-panel">
+      <h2>Ce qui pèse le plus en mémoire</h2>
+      <div class="gridwrap"><table id="macfam" style="width:100%"></table></div>
+    </div>
+  </section>
   <section data-v="securite" class="panel" id="sec-panel" hidden>
     <h2>Les protections en place, dépôt par dépôt</h2>
     <div class="legend" id="seclegend" style="margin-top:0"></div>

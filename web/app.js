@@ -1,7 +1,7 @@
 // Vigie's page: one read of its own server (/api/readings: what the collectors left as files), drawn as views.
 // Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
 // with the server off it says so and shows nothing old.
-const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", inventory: "l'inventaire" };
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", inventory: "l'inventaire", machine: "la charge de la machine" };
 
 function start(D) {
   D.title = "Vigie";
@@ -260,6 +260,39 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         ((V.unread || []).length ? '<h3 class="sub">Ce que l’inventaire ne lit pas</h3>' + V.unread.map(u => `<div class="oline"><b>${esc(u.what)}</b>${u.why ? `<br><span class="meta">${esc(u.why)}</span>` : ''}</div>`).join('') : '');
     }
 
+    // the machine under load: the last day by hour, the test runs and whether each still works, the heaviest families
+    const MA = D.machine;
+    document.getElementById('mac-panel').hidden = !MA;
+    if (MA) {
+      const big = (v, l, c) => `<div><div class="num" style="font-size:24px;font-weight:500;line-height:1.1${c ? ';color:var(' + c + ')' : ''}">${esc(v)}</div><div class="meta">${esc(l)}</div></div>`;
+      const num = x => String(x).replace('.', ','), pct = x => x == null ? '·' : Math.round(x) + ' %', go = mb => mb >= 1024 ? num((mb / 1024).toFixed(1)) + ' Go' : Math.round(mb || 0) + ' Mo';
+      const age = m => m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' j';
+      const lim = MA.limits || {}, N = MA.now, H = MA.history, cn = MA.counts || {}, runs = MA.runs;
+      document.getElementById('machead').textContent = 'La charge de cette machine' + (MA.machine ? ' : ' + MA.machine : '');
+      document.getElementById('macnow').innerHTML =
+        (N ? big(pct(N.cpu), 'du processeur', N.cpu >= lim.cpu ? '--c-hold' : '') + big(pct(N.mem), 'de la mémoire réservée', N.mem >= lim.mem ? '--v-phantom' : '') +
+          big(N.free_mb == null ? '·' : go(N.free_mb), 'de mémoire vive libre') + big(N.processes ?? '·', 'programmes ouverts') : '') +
+        (runs ? big(cn.working || 0, 'tests au travail') + big((cn.stuck || 0) + (cn.alone || 0), 'à regarder', cn.stuck || cn.alone ? '--c-hold' : '') : '');
+      const chart = (key, title, limit, color) => {
+        const said = H.hours.map(h => `${new Date(h.until).toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'})} : ${pct(h[key])}`);
+        return `<div><div style="font-weight:600;margin-bottom:6px">${title}</div><div class="hours" role="img" aria-label="${esc(title + ', heure par heure. ' + said.join(' ; '))}">` +
+          H.hours.map((h, i) => `<b class="${h[key] == null ? 'z' : ''}" style="height:${h[key] == null ? 2 : Math.max(2, h[key])}%${h[key] >= limit ? ';background:var(' + color + ')' : ''}" title="${esc(said[i])}"></b>`).join('') +
+          `</div><div class="meta" style="display:flex;justify-content:space-between"><span>il y a ${H.hours.length} h</span><span>en couleur : ${esc(limit)} % et plus</span><span>maintenant</span></div></div>`;
+      };
+      document.getElementById('machours').innerHTML = H ? chart('cpu', 'Processeur, valeur médiane', lim.cpu, '--c-hold') + chart('mem', 'Mémoire réservée, au plus haut', lim.mem, '--v-phantom') : '';
+      document.getElementById('macmeta').innerHTML = (H ? `Sur la période : processeur à ${esc(lim.cpu)} % ou plus pendant <span class="num">${esc(H.cpu_high_pct)} %</span> du temps relevé, mémoire à ${esc(lim.mem)} % ou plus pendant <span class="num">${esc(H.mem_high_pct)} %</span>. ` +
+        `Au plus haut : <span class="num">${pct(H.mem_max)}</span> de mémoire réservée${H.processes_max ? ` et <span class="num">${esc(H.processes_max)}</span> programmes` : ''}. Une heure sans barre n’a pas été relevée. ` : '') + (MA.errors || []).map(e => `<span class="warn">${esc(e)}</span>`).join(' · ');
+      const sl = Object.fromEntries(MA.states || []), sc = {alone: '--v-phantom', stuck: '--c-hold', working: '--v-verified'};
+      document.getElementById('macruns').innerHTML = (runs || []).length ? '<tr><th style="text-align:left">Quoi</th><th style="text-align:left">État</th><th>Depuis</th><th>Programmes</th><th>Mémoire</th><th>Numéro</th></tr>' +
+        runs.map(r => `<tr><td style="text-align:left">${esc(r.label)}</td><td style="text-align:left;color:var(${sc[r.state] || '--muted'})">${esc(sl[r.state] || r.state)}</td><td class="num">${esc(age(r.age_min))}</td><td class="num">${esc(r.processes)}</td><td class="num">${go(r.ram_mb)}</td><td class="num">${esc(r.pid)}</td></tr>`).join('') : '';
+      document.getElementById('macrunmeta').textContent = runs === null ? '' : (runs.length ? '« Semble bloqué » : lancé depuis longtemps et aucun usage du processeur pendant le relevé. « Son lanceur n’est plus là » : le programme qui l’a lancé est fermé, ce qui arrive aussi quand on détache un test exprès. ' : 'Aucun test en cours au moment du relevé. ') +
+        'Vigie n’arrête rien : c’est à toi de voir.';
+      const fam = N ? N.families : [];
+      document.getElementById('macfam-panel').hidden = !fam.length;
+      document.getElementById('macfam').innerHTML = '<tr><th style="text-align:left">Famille</th><th>Programmes</th><th>Processeur</th><th>Mémoire</th></tr>' +
+        fam.map(f => `<tr><td style="text-align:left">${esc(f.name)}</td><td class="num">${esc(f.count)}</td><td class="num">${esc(num(f.cpu))} %</td><td class="num">${go(f.ram_mb)}</td></tr>`).join('');
+    }
+
     // sessions in parallel, and the owner's queue: what the engine says, kept and sorted by the collector
     const X = D.sessions;
     document.getElementById('ses-panel').hidden = !X;
@@ -361,7 +394,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
   // ---- the app: navigation, home, flow
   (function () {
-    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["machine", "Machine"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
     const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
     const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
     const n = cats => rows.filter(r => cats.includes(r.cat)).length;
@@ -384,8 +417,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
     // photograph taken by the collectors, so an old one is said old, never shown as the present.
     const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
-      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at};
-    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory']};
+      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at, machine: D.machine && D.machine.at};
+    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory'], machine: ['machine']};
     const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
     const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
     const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
@@ -477,7 +510,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
-    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at, d.inventory && d.inventory.at].join('|');
+    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at, d.inventory && d.inventory.at, d.machine && d.machine.at].join('|');
     const seen = stamp(D);
     setInterval(() => {
       route();
