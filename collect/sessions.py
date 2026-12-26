@@ -30,7 +30,8 @@ DEFAULTS = {
     "brain": None,                # {"cmd": "brain", "cwd": "/path/to/its/checkout"}
     "hours": 12,                  # the window asked of the engine
     "live_minutes": 180,          # a session quiet for longer is no longer counted as working
-    "per_repo": 3,                # live sessions with a pull request in one repository: more is a pile-up
+    "per_repo": 0,                # a ceiling of live sessions per repository, when its owner sets one; 0: none, so
+                                  # nothing is called a pile-up on a number nobody chose
     "queue_top": 25,              # entries of the queue kept, the most freeing first
     "timeout": 300,
 }
@@ -85,7 +86,7 @@ def per_repo(sessions: list[dict], ceiling: int) -> list[dict]:
             row = by.setdefault(repo, {"repo": repo, "sessions": [], "prs": 0})
             row["sessions"].append(s["title"] or s["name"])
             row["prs"] += sum(p["repo"] == repo and p["open"] is not False for p in s["prs"])
-    rows = [{**r, "n": len(r["sessions"]), "over": len(r["sessions"]) > ceiling} for r in by.values()]
+    rows = [{**r, "n": len(r["sessions"]), "over": bool(ceiling) and len(r["sessions"]) > ceiling} for r in by.values()]
     return sorted(rows, key=lambda r: (-r["n"], -r["prs"], r["repo"].lower()))
 
 
