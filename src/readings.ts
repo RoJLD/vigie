@@ -19,7 +19,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -111,7 +111,7 @@ function ops(o: Json | null): Json | null {
     nodes: rows(o.nodes).map((n) => pick(n, ["name", "ready", "schedulable", "cpu_pct", "mem_pct"])),
     lines: rows(o.lines)
       .filter((l) => l.area !== "alerts" || l.kind === "cluster_policy")
-      .map((l) => pick(l, ["area", "name", "state", "why"])),
+      .map((l) => pick(l, ["area", "kind", "name", "state", "why"])),
     alerts: rows(o.worst_alerts).map((a) => pick(a, ["project", "level", "subject", "since_days"])),
   };
 }
@@ -131,7 +131,7 @@ function sessions(s: Json | null): Json | null {
     repos: rows(s.repos).map((r) => pick(r, ["repo", "sessions", "n", "prs", "over"])),
     shared: rows(s.shared).map((r) => pick(r, ["kind", "what", "sessions"])),
     queue: queue && {
-      ...pick(queue, ["total", "kinds", "bands", "frees"]),
+      ...pick(queue, ["total", "kinds", "bands", "frees", "refusals"]),
       projects: rows(queue.projects).map((p) => pick(p, ["project", "n", "soon"])),
       top: rows(queue.top).map((e) => pick(e, ["project", "kind", "title", "age_days", "unblocks", "band"])),
     },
@@ -170,6 +170,7 @@ export function readings(dir: string): Json {
     ops: ops(raw.ops),
     sessions: sessions(raw.sessions),
     dependencies: dependencies(raw.dependencies),
+    engine: raw.engine && pick(raw.engine, ["at", "repo", "branch", "days", "guards", "main", "errors"]),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };

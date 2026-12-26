@@ -170,6 +170,11 @@ button.linkish { background: transparent; border: 0; padding: 0; color: var(--in
 .segbar { display: inline-flex; height: 10px; border-radius: 5px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
 .segbar b { display: block; height: 100%; }
 #depgraph a text:hover { text-decoration: underline; }
+/* the engine */
+ul.facts { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: 14px; }
+ul.facts li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; align-items: baseline; }
+ul.facts li b { font: 500 15px var(--mono); text-align: right; }
+i.ebar { display: inline-block; height: 8px; border-radius: 4px; margin-right: 8px; vertical-align: middle; }
 /* sessions in parallel */
 .gridwrap { overflow-x: auto; }
 #sesgrid { width: 100%; }
