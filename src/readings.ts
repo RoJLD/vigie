@@ -2,7 +2,7 @@
 // runners.json, security.json, ops.json), cut down to what a screen needs. The app never calls a code host itself and
 // never writes a reading: the collectors do, on their own schedule. A reading that is missing is said, not guessed.
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join } from "node:path";
 
 type Json = Record<string, unknown>;
 type Rows = Json[];
@@ -197,9 +197,16 @@ function unitsFrom(setting: UnitsSetting | null, now: number): Json | null {
   if (!setting) return null;
   const doc = load(setting.file);
   if (!doc || !Array.isArray(doc.units)) return null;
-  const at = Date.parse(String(doc.at ?? ""));
+  // Its writer may keep an index beside it (`index.json`: per reading its file, its date, whether it went well).
+  // When it names this file, the index says how old the reading is and whether to believe it; else the file does.
+  const index = load(join(dirname(setting.file), "index.json"));
+  const listed = index && index.readings && typeof index.readings === "object" ? (Object.values(index.readings as Json) as Json[]) : [];
+  const entry = listed.find((r) => r && typeof r === "object" && r.file === basename(setting.file));
+  if (entry && entry.ok === false) return null;
+  const said = String((entry && entry.at) ?? doc.at ?? "");
+  const at = Date.parse(said);
   if (!Number.isFinite(at) || now - at > setting.maxHours * 3600e3 || at - now > 3600e3) return null;
-  return doc;
+  return { ...doc, at: said };
 }
 
 export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now()): Json {

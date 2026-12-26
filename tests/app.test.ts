@@ -116,6 +116,21 @@ describe("app", () => {
     for (const file of ["old.json", "broken.json", "absent.json", null]) expect((await ask(file)).inventory).toMatchObject({ from: "vigie", units: [{ name: "mine" }] });
   });
 
+  it("takes the age of that reading from its writer's index when there is one", async () => {
+    const unit = { id: "u", name: "theirs", on: "laptop", running: { state: "ok", why: "" } };
+    const own = { schema: "vigie.inventory/v1", at: "x", states: [], counts: {}, units: [{ ...unit, name: "mine" }] };
+    const fresh = new Date().toISOString();
+    const ask = async (index: unknown, at: string) => {
+      const dir = folder({ inventory: own, units: { schema: "hub.units/v1", at, units: [unit] }, ...(index ? { index } : {}) });
+      return ((await (await createApp({ readings: dir, units: { file: join(dir, "units.json"), maxHours: 6 } }).request("/api/readings")).json()) as { inventory: { from: string; at: string } }).inventory;
+    };
+    const entry = (more: object) => ({ schema: "hub.readings/v1", readings: { units: { file: "units.json", ...more } } });
+    expect(await ask(entry({ at: fresh, ok: true }), "2020-01-01T00:00:00Z")).toMatchObject({ from: "hub", at: fresh }); // the index says it is recent
+    expect((await ask(entry({ at: "2020-01-01T00:00:00Z", ok: true }), fresh)).from).toBe("vigie"); // the index says it is old
+    expect((await ask(entry({ at: fresh, ok: false }), fresh)).from).toBe("vigie"); // its last run failed
+    expect((await ask({ schema: "hub.readings/v1", readings: { other: { file: "other.json", at: "2020-01-01T00:00:00Z" } } }, fresh)).from).toBe("hub"); // not listed: the file speaks
+  });
+
   it("finds where that reading is from the environment, then from data/vigie.json", () => {
     const root = mkdtempSync(join(tmpdir(), "vigie-root-"));
     expect(unitsSetting(root, {})).toBeNull();
