@@ -1,0 +1,28 @@
+# What GitHub can check of this app: the collectors' rules, which need nothing but Python's standard library.
+# The page and the server are built on a kit that is installed, never committed: their checks (lint, types, tests,
+# audit) run where the kit is, on the owner's machine, before each merge.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collectors:
+    # Skipped while the repository is private (no machine is started there); opening it turns this on.
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with:
+          python-version: "3.12"
+      - name: The collectors' rules
+        run: python -m unittest discover -s collect -p "test_*.py"

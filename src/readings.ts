@@ -1,0 +1,135 @@
+// What the page shows: the readings the collectors left as JSON files (tower.json, coverage.json, release_train.json,
+// runners.json, security.json, ops.json), cut down to what a screen needs. The app never calls a code host itself and
+// never writes a reading: the collectors do, on their own schedule. A reading that is missing is said, not guessed.
+import { existsSync, readFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+
+type Json = Record<string, unknown>;
+type Rows = Json[];
+
+export const CATEGORIES: [string, string][] = [
+  ["hold", "Attend un geste"],
+  ["draft", "Brouillon"],
+  ["conflict", "En conflit"],
+  ["stacked", "Empilée sur une autre PR"],
+  ["ci_red", "CI rouge"],
+  ["ci_run", "CI en cours"],
+  ["ordered", "Prête, à passer dans l'ordre"],
+  ["free", "Prête, voie libre"],
+  ["branch", "Branche poussée sans PR"],
+];
+
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops"] as const;
+
+// Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
+// else data/readings in the app's folder.
+export function readingsDir(root: string, env: NodeJS.ProcessEnv = process.env): string {
+  const fromEnv = (env.VIGIE_READINGS ?? "").trim();
+  if (fromEnv) return fromEnv;
+  const local = load(join(root, "data", "vigie.json"));
+  const set = local && typeof local.readings === "string" ? local.readings.trim() : "";
+  if (set) return isAbsolute(set) ? set : join(root, set);
+  return join(root, "data", "readings");
+}
+
+function load(path: string): Json | null {
+  if (!existsSync(path)) return null;
+  try {
+    const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : null;
+  } catch {
+    return null; // a file half written by a collector: the next read has it whole
+  }
+}
+
+const rows = (value: unknown): Rows => (Array.isArray(value) ? (value.filter((x) => x && typeof x === "object") as Rows) : []);
+const pick = (from: Json, keys: string[]): Json => Object.fromEntries(keys.map((k) => [k, from[k] ?? null]));
+
+function coverage(c: Json | null): Json | null {
+  if (!c) return null;
+  return { at: c.at, kinds: c.kinds, verdicts: c.verdicts, repos: rows(c.repos).map((r) => pick(r, ["repo", "url", "verdict", "why", "kinds"])) };
+}
+
+function train(t: Json | null): Json | null {
+  if (!t) return null;
+  const untagged = Array.isArray(t.untagged) ? t.untagged.length : Number(t.untagged ?? 0);
+  return {
+    at: t.at,
+    states: t.states,
+    untagged,
+    pins: rows(t.pins).map((p) => pick(p, ["name", "pinned", "latest", "behind", "state"])),
+    wagons: rows(t.wagons).map((w) => pick(w, ["repo", "url", "state", "why", "tag", "tag_age", "ahead", "held_prs", "signature"])),
+  };
+}
+
+function runners(r: Json | null): Json | null {
+  if (!r) return null;
+  const figures = ["jobs", "minutes", "wait_median", "wait_p90"];
+  return {
+    at: r.at,
+    days: r.days,
+    total: r.total,
+    refused: r.refused,
+    unread: rows(r.unread),
+    pools: rows(r.pools).map((p) => pick(p, ["name", "kind", "online", "busy_now", "short", ...figures])),
+    repos: rows(r.repos).slice(0, 8).map((p) => pick(p, ["repo", "refused", ...figures])),
+    heaviest: rows(r.heaviest).slice(0, 6),
+  };
+}
+
+// States and reasons only: the list of sensitive paths stays in security.json, on the machine that made it.
+function security(s: Json | null): Json | null {
+  if (!s) return null;
+  return {
+    at: s.at,
+    checks: s.checks,
+    verdicts: s.verdicts,
+    matrix_error: s.matrix_error ?? null,
+    matrix: rows(s.matrix).map((m) => ({
+      ...pick(m, ["control", "text", "priority", "declared", "measured", "reading"]),
+      absent_n: Array.isArray(m.absent_in) ? m.absent_in.length : 0,
+    })),
+    repos: rows(s.repos).map((r) => ({
+      ...pick(r, ["repo", "url", "verdict", "alerts", "gaps"]),
+      cells: Object.fromEntries(
+        Object.entries((r.cells ?? {}) as Record<string, Json>).map(([check, cell]) => [check, { state: cell.state ?? "unknown", why: cell.why ?? "" }]),
+      ),
+    })),
+  };
+}
+
+// An alert's message is raw engine text: the page takes its level, its subject and its age.
+function ops(o: Json | null): Json | null {
+  if (!o) return null;
+  return {
+    at: o.at,
+    machine: o.machine ?? null,
+    areas: o.areas,
+    states: o.states,
+    counts: o.counts,
+    cluster: o.cluster ?? null,
+    nodes: rows(o.nodes).map((n) => pick(n, ["name", "ready", "schedulable", "cpu_pct", "mem_pct"])),
+    lines: rows(o.lines)
+      .filter((l) => l.area !== "alerts" || l.kind === "cluster_policy")
+      .map((l) => pick(l, ["area", "name", "state", "why"])),
+    alerts: rows(o.worst_alerts).map((a) => pick(a, ["project", "level", "subject", "since_days"])),
+  };
+}
+
+export function readings(dir: string): Json {
+  const raw = Object.fromEntries(FILES.map((name) => [name, load(join(dir, `${name}.json`))])) as Record<(typeof FILES)[number], Json | null>;
+  const tower = raw.tower;
+  return {
+    at: tower ? tower.at : null,
+    cats: CATEGORIES,
+    rows: tower ? rows(tower.rows) : [],
+    sources: tower ? rows(tower.sources) : [],
+    flow: tower && tower.flow && typeof tower.flow === "object" ? tower.flow : {},
+    coverage: coverage(raw.coverage),
+    train: train(raw.release_train),
+    runners: runners(raw.runners),
+    security: security(raw.security),
+    ops: ops(raw.ops),
+    missing: FILES.filter((name) => !raw[name]),
+  };
+}

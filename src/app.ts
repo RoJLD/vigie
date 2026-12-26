@@ -1,0 +1,29 @@
+// vigie's routes, on any host (the Node server here, a Workers entry later): its API under /api/. The hub's health
+// check reads GET /api/health (the manifest's server.health).
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Hono } from "hono";
+import { health } from "./health.ts";
+import { readingsDir, readings } from "./readings.ts";
+
+export interface AppOptions {
+  // The folder the collectors write their readings in. Without it: where readingsDir says for this app's folder.
+  readings?: string;
+}
+
+// This app's folder: this file is src/app.ts when run from the sources, and dist/server.js once bundled; both are one
+// folder below it.
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+export function createApp(options: AppOptions = {}): Hono {
+  const dir = options.readings ?? readingsDir(ROOT);
+  const app = new Hono();
+  app.get("/api/health", (c) => c.json(health()));
+  // Everything the page draws, in one read. It names the owner's repositories and where they are least protected:
+  // never kept by the page or a proxy.
+  app.get("/api/readings", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(readings(dir));
+  });
+  return app;
+}

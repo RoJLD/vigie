@@ -1,0 +1,93 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app.ts";
+import { readingsDir } from "../src/readings.ts";
+
+// Made-up readings: no real repository, account or host is ever written in this repo.
+function folder(files: Record<string, unknown>): string {
+  const dir = mkdtempSync(join(tmpdir(), "vigie-"));
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(dir, `${name}.json`), typeof value === "string" ? value : JSON.stringify(value));
+  return dir;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page reads this JSON untyped, and so do its tests
+async function read(files: Record<string, unknown>): Promise<any> {
+  return (await createApp({ readings: folder(files) }).request("/api/readings")).json();
+}
+
+describe("app", () => {
+  it("answers the hub's health check on /api/health", async () => {
+    const res = await createApp().request("/api/health");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, app: "vigie" });
+  });
+
+  it("says which readings are missing instead of inventing them", async () => {
+    const body = await read({});
+    expect(body.rows).toEqual([]);
+    expect(body.coverage).toBeNull();
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops"]);
+  });
+
+  it("never lets the page or a proxy keep the readings", async () => {
+    const res = await createApp({ readings: folder({}) }).request("/api/readings");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("gives the tower's rows, sources and flow as the collector wrote them", async () => {
+    const tower = { at: "2026-01-02T03:04:00+00:00", sources: [{ name: "Host", type: "github", count: 1, error: "" }], flow: { "me/app": [0, 2] }, rows: [{ repo: "me/app", number: 7, cat: "free", why: "rien ne la retient" }] };
+    const body = await read({ tower });
+    expect(body.at).toBe(tower.at);
+    expect(body.rows).toEqual(tower.rows);
+    expect(body.flow).toEqual(tower.flow);
+    expect(body.missing).not.toContain("tower");
+    expect(body.cats[0]).toEqual(["hold", "Attend un geste"]);
+  });
+
+  it("keeps the sensitive paths and the unpinned actions of the security reading out of the page", async () => {
+    const security = {
+      at: "x", checks: [["secrets", "Secrets"]], verdicts: [["gaps", "Manques"]],
+      matrix: [{ control: "C-1", text: "t", declared: "partial", measured: { present: 1 }, reading: "optimistic", absent_in: ["me/a", "me/b"] }],
+      repos: [{ repo: "me/app", url: "u", verdict: "gaps", alerts: 0, gaps: 1, sensitive: ["secrets/prod.env"], unpinned: [{ file: "ci.yml" }], cells: { secrets: { state: "gap", why: "w", controls: ["C-1"] } } }],
+    };
+    const body = await read({ security });
+    expect(JSON.stringify(body)).not.toContain("prod.env");
+    expect(JSON.stringify(body)).not.toContain("ci.yml");
+    expect(body.security.repos[0].cells.secrets).toEqual({ state: "gap", why: "w" });
+    expect(body.security.matrix[0].absent_n).toBe(2);
+    expect(JSON.stringify(body.security.matrix)).not.toContain("me/a");
+  });
+
+  it("gives an alert's level, subject and age, never its raw message", async () => {
+    const ops = {
+      at: "x", machine: "PC", areas: [["alerts", "Alertes"]], states: [["gap", "Manque"]], counts: { alerts: { gap: 1 } },
+      lines: [{ area: "alerts", kind: "alert", name: "n", state: "gap", why: "raw text" }, { area: "deploy", kind: "checkout", name: "app", state: "late", why: "3 commit(s)" }],
+      worst_alerts: [{ project: "p", level: "error", subject: "s", message: "a token-looking string", since_days: 1 }],
+    };
+    const body = await read({ ops });
+    expect(JSON.stringify(body)).not.toContain("token-looking");
+    expect(body.ops.alerts).toEqual([{ project: "p", level: "error", subject: "s", since_days: 1 }]);
+    expect(body.ops.lines).toEqual([{ area: "deploy", name: "app", state: "late", why: "3 commit(s)" }]);
+  });
+
+  it("counts the repositories with no version tag, whether the collector gave a number or a list", async () => {
+    const a = await read({ release_train: { at: "x", states: [], untagged: 48, pins: [], wagons: [] } });
+    const b = await read({ release_train: { at: "x", states: [], untagged: ["r1", "r2"], pins: [], wagons: [] } });
+    expect([a.train.untagged, b.train.untagged]).toEqual([48, 2]);
+  });
+
+  it("treats a file a collector is still writing as missing", async () => {
+    const body = await read({ tower: "{\"rows\": [" });
+    expect(body.missing).toContain("tower");
+  });
+});
+
+describe("where the readings are", () => {
+  it("takes VIGIE_READINGS first, then data/vigie.json, then data/readings", () => {
+    const root = mkdtempSync(join(tmpdir(), "vigie-root-"));
+    expect(readingsDir(root, {})).toBe(join(root, "data", "readings"));
+    expect(readingsDir(root, { VIGIE_READINGS: "D:/elsewhere" })).toBe("D:/elsewhere");
+  });
+});

@@ -1,0 +1,36 @@
+{
+  "title": "Vigie",
+  "sources": [
+    {"name": "GitHub", "type": "github", "owners": ["your-login"]},
+    {"name": "Forgejo", "type": "forgejo", "url": "https://git.example.org", "token_env": "FORGEJO_TOKEN",
+     "repos": ["team/project"]},
+    {"name": "GitLab", "type": "gitlab", "url": "https://gitlab.com", "token_env": "GITLAB_TOKEN",
+     "scope": "created_by_me"},
+    {"name": "git local", "type": "git", "max_age_days": 7, "ignore_branches": ["dependabot/*", "HEAD"],
+     "checkouts": [{"path": "/path/to/project", "name": "project", "github": "your-login/project"}]}
+  ],
+  "holds": [
+    {"match": "your-login/engine", "who": "you", "until_tag": "v1.2.0", "reason": "sign the v1.2.0 tag"},
+    {"match": "your-login/project#12", "who": "you", "reason": "your answer on the design"}
+  ],
+  "ci_unusable": [
+    {"match": "your-login/old-project", "reason": "the code host does not start its jobs"}
+  ],
+  "release_impact": {
+    "provider": {"path": "/path/to/engine", "contracts": "contracts.lock", "command": "engine", "ref": "origin/main"},
+    "consumers": [{"name": "project", "path": "/path/to/project"}]
+  },
+  "release_train": {
+    "versions": [{"match": "your-login/engine", "file": "src/engine/__init__.py", "pattern": "^__version__ = \"([^\"]+)\""}],
+    "cadence": [{"match": "your-login/engine", "days": 7}],
+    "pins": [{"name": "project follows the engine", "repo": "your-login/project", "file": "config.json",
+              "pattern": "\"pin\": \"([^\"]+)\"", "of": "your-login/engine"}]
+  },
+  "runners": {"days": 7, "runs_per_repo": 25, "slow_wait_seconds": 120,
+    "unread": [{"name": "Runners of the other code host", "note": "not read: no token on this machine"}]},
+  "security": {"matrix": {"checkout": "/path/to/standard", "file": "docs/security/matrix.json", "ref": "origin/HEAD"}},
+  "ops": {
+    "unread": [{"area": "backup", "name": "Backups of the NAS", "note": "not read from this machine"}]
+  },
+  "shared_files": ["*CHANGELOG.md", "*changes/*", "*README.md"]
+}

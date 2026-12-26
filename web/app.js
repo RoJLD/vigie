@@ -1,0 +1,302 @@
+// Vigie's page: one read of its own server (/api/readings: what the collectors left as files), drawn as views.
+// Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
+// with the server off it says so and shows nothing old.
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation" };
+
+function start(D) {
+  D.title = "Vigie";
+  const label = Object.fromEntries(D.cats), color = k => `var(--c-${k})`;
+  const state = { cat: null, repo: null };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// a link goes to a web address only: a reading is data from a code host, and its `url` could hold any scheme
+const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
+  const short = r => r.split('/').pop();
+  const days = d => d < 1 ? Math.max(1, Math.round(d * 24)) + ' h' : Math.round(d) + ' j';
+
+  function counts(rows) { const c = {}; for (const r of rows) c[r.cat] = (c[r.cat] || 0) + 1; return c; }
+
+  function render() {
+    const rows = D.rows, c = counts(rows), total = rows.length;
+    document.getElementById('title').textContent = D.title;
+    const when = new Date(D.at.replace('Z', ':00Z'));
+    document.getElementById('meta').innerHTML = `<span class="num">${total}</span> ouvertes · relevé du ${when.toLocaleString('fr-FR', {dateStyle: 'medium', timeStyle: 'short'})} · ` +
+      D.sources.map(s => s.error ? `<span class="warn">${esc(s.name)} : ${esc(s.error)}</span>` : `${esc(s.name)} <span class="num">${s.count}</span>`).join(' · ');
+    document.getElementById('bar').innerHTML = D.cats.filter(([k]) => c[k]).map(([k, l]) =>
+      `<button data-cat="${k}" style="flex:${c[k]};background:${color(k)}" title="${esc(l)} : ${c[k]}" aria-label="${esc(l)} : ${c[k]}"></button>`).join('');
+    document.getElementById('legend').innerHTML = D.cats.filter(([k]) => c[k]).map(([k, l]) =>
+      `<button class="chip" data-cat="${k}" aria-pressed="${state.cat === k}"><i style="background:${color(k)}"></i>${esc(l)} <span class="num">${c[k]}</span></button>`).join('');
+
+    const holds = {};
+    for (const r of rows) if (r.cat === 'hold') (holds[r.why] ||= []).push(r);
+    const gp = document.getElementById('gestes-panel'); gp.hidden = !Object.keys(holds).length;
+    document.getElementById('gestes').innerHTML = Object.entries(holds).sort((a, b) => b[1].length - a[1].length).map(([why, rs]) => {
+      const t = {}; for (const r of rs) t[r.then] = (t[r.then] || 0) + 1;
+      return `<div class="geste"><span class="n">${rs.length}</span><span class="what">${esc(why)}</span><span class="then">Ensuite : ` +
+        D.cats.filter(([k]) => t[k]).map(([k, l]) => `<span><i style="background:${color(k)}"></i>${t[k]} ${esc(l.toLowerCase())}</span>`).join('') + '</span></div>';
+    }).join('');
+    const flow = D.flow || {}, fmax = Math.max(1, ...Object.values(flow).flat());
+    const spark = r => { const v = flow[r]; if (!v) return '<span class="zero">·</span>';
+      return `<span class="spark" title="fusions par jour sur 7 jours : ${v.join(', ')}">` + v.map(x => `<b class="${x ? '' : 'z'}" style="height:${Math.max(1, Math.round(21 * Math.sqrt(x / fmax)))}px"></b>`).join('') +
+        `</span> <span class="num">${v.reduce((a, b) => a + b, 0)}</span>`; };
+
+    const repos = [...new Set(rows.map(r => r.repo))].map(r => [r, rows.filter(x => x.repo === r)]).sort((a, b) => b[1].length - a[1].length);
+    const cats = D.cats.filter(([k]) => c[k]);
+    document.getElementById('grid').innerHTML = '<tr><th>Dépôt</th>' + cats.map(([k, l]) => `<th class="cat"><i style="background:${color(k)}"></i>${esc(l)}</th>`).join('') + '<th>Ouvertes</th><th style="text-align:right">Fusions, 7 jours</th></tr>' +
+      repos.map(([r, rs]) => { const rc = counts(rs); return `<tr><td><button data-repo="${esc(r)}" style="background:transparent;color:var(--ink);font-family:var(--sans);text-align:left;${state.repo === r ? 'font-weight:600;text-decoration:underline' : ''}">${esc(short(r))}</button></td>` +
+        cats.map(([k]) => rc[k] ? `<td><button data-repo="${esc(r)}" data-cat="${k}" style="background:${color(k)}">${rc[k]}</button></td>` : '<td><span class="zero">·</span></td>').join('') +
+        `<td class="num">${rs.length}</td><td class="flow">${spark(r)}</td></tr>`; }).join('');
+
+    const T = D.train;
+    document.getElementById('train-panel').hidden = !T;
+    if (T) {
+      const sl = Object.fromEntries(T.states);
+      document.getElementById('train').innerHTML = T.wagons.map(w =>
+        `<div class="geste" style="border-left-color:var(--s-${w.state});grid-template-columns:150px 1fr"><span class="repo" style="font-family:var(--mono);font-size:12.5px;grid-row:1/3;align-self:center">${w.url ? `<a href="${href(w.url)}" style="color:var(--ink);text-decoration:none">${esc(short(w.repo))}</a>` : esc(short(w.repo))}<br><span style="color:var(--muted)">${esc(w.tag || '')}</span></span>` +
+        `<span class="what" style="color:var(--s-${w.state})">${esc(sl[w.state] || w.state)}</span><span class="then">${esc(w.why)}</span></div>`).join('');
+      document.getElementById('trainmeta').innerHTML = T.pins.map(p => `Épingle « ${esc(p.name)} » : ${esc(p.pinned || '?')}, dernier tag ${esc(p.latest || '?')}` + (p.behind ? `, <span class="warn">${p.behind} version(s) de retard</span>` : p.state === 'unread' ? ', non lue' : ', à jour')).join(' · ') +
+        ` · <span class="num">${T.untagged}</span> dépôts ne posent aucun tag de version`;
+    }
+
+    const R = D.runners;
+    document.getElementById('run-panel').hidden = !R;
+    if (R) {
+      const mn = m => m >= 90 ? (m / 60).toFixed(1).replace('.', ',') + ' h' : Math.round(m) + ' min';
+      const big = (v, l) => `<div><div class="num" style="font-size:24px;font-weight:500;line-height:1.1">${v}</div><div class="meta">${l}</div></div>`;
+      const pm = Math.max(1, ...R.total.per_day);
+      document.getElementById('runhead').innerHTML = big(mn(R.total.minutes), 'de calcul') + big(R.total.jobs, 'jobs') +
+        big(Math.round(R.total.wait_p90) + ' s', 'd\'attente pour 1 job sur 10') + big(R.refused, 'passes refusées par l’hébergeur') +
+        `<div><span class="spark" style="height:34px;gap:3px">` + R.total.per_day.map((x, i) => `<b class="${x ? '' : 'z'}" style="width:14px;height:${Math.max(1, Math.round(33 * x / pm))}px" title="${esc(R.days[i])} : ${mn(x)}"></b>`).join('') +
+        `</span><div class="meta">minutes par jour, du ${esc(R.days[0].slice(5))} au ${esc(R.days[R.days.length - 1].slice(5))}</div></div>`;
+      document.getElementById('rungrid').innerHTML = '<tr><th>Les jobs les plus lourds</th><th>Machines</th><th>Passes</th><th>Médiane</th><th style="text-align:right">Total</th></tr>' +
+        R.heaviest.map(h => `<tr><td>${esc(short(h.repo))} · ${esc(h.job)}</td><td>${esc(h.pool)}</td><td class="num">${h.runs}</td><td class="num">${mn(h.median)}</td><td class="num" style="text-align:right">${mn(h.minutes)}</td></tr>`).join('');
+      document.getElementById('runmeta').innerHTML = 'Par dépôt : ' + R.repos.filter(r => r.minutes >= 1).map(r => `${esc(short(r.repo))} <span class="num">${mn(r.minutes)}</span>`).join(' · ') +
+        (R.unread.length ? '<br>Ce que ce relevé ne voit pas : ' + R.unread.map(u => `${esc(u.name)} (${esc(u.note)})`).join(' ; ') : '');
+    }
+
+    const O = D.ops;
+    document.getElementById('ops-panel').hidden = !O;
+    if (O) {
+      const oc = {gap: '--v-phantom', late: '--v-none', unknown: '--c-draft', ok: '--v-verified'};
+      document.getElementById('opshead').textContent = 'Fusionné, appliqué, sauvegardé' + (O.machine ? ' : vu depuis ' + O.machine : '');
+      document.getElementById('ops').innerHTML = O.areas.map(([a, l]) => {
+        const cn = O.counts[a] || {}, lines = O.lines.filter(x => x.area === a && x.state !== 'ok');
+        const body = a === 'alerts'
+          ? lines.map(x => `<div class="oline" style="border-left-color:var(${oc[x.state]})"><b>${esc(x.name)}</b><br><span class="meta">${esc(x.why)}</span></div>`).join('') + O.alerts.map(x => `<div class="oline" style="border-left-color:var(${x.level === 'error' || x.level === 'critical' ? '--v-phantom' : '--v-none'})"><b>${esc(x.project || '')}</b> ${esc(x.subject || '')}<br><span class="meta">${esc(x.level || '')}, depuis ${days(x.since_days || 0)}</span></div>`).join('')
+          : lines.map(x => `<div class="oline" style="border-left-color:var(${oc[x.state]})"><b>${esc(x.name)}</b><br><span class="meta">${esc(x.why)}</span></div>`).join('');
+        return `<div><div style="font-weight:600;margin-bottom:4px">${esc(l)}</div><div class="meta" style="margin-bottom:8px">` +
+          O.states.filter(([k]) => cn[k]).map(([k, sl]) => `<span style="color:var(${oc[k]})">${cn[k]} ${esc(sl.toLowerCase())}</span>`).join(' · ') + `</div>${body}</div>`;
+      }).join('') + ((O.nodes || []).length ? `<div><div style="font-weight:600;margin-bottom:8px">Nœuds du cluster${O.cluster ? ' ' + esc(O.cluster) : ''}, à l'instant</div><table style="font-size:13px"><tr><th>Nœud</th><th>État</th><th>Processeur</th><th>Mémoire</th></tr>` +
+        O.nodes.map(x => `<tr><td>${esc(x.name)}</td><td style="color:var(${x.ready ? (x.schedulable === false ? '--v-none' : '--v-verified') : '--v-phantom'})">${x.ready ? (x.schedulable === false ? 'prêt, fermé aux pods' : 'prêt') : 'pas prêt'}</td><td class="num">${x.cpu_pct == null ? '·' : x.cpu_pct + ' %'}</td><td class="num">${x.mem_pct == null ? '·' : x.mem_pct + ' %'}</td></tr>`).join('') + '</table></div>' : '');
+    }
+
+    const S = D.security;
+    document.getElementById('sec-panel').hidden = !S;
+    if (S) {
+      const miss = {}; for (const r of S.repos) for (const [c, v] of Object.entries(r.cells)) if (v.state === 'gap' || v.state === 'alert') miss[c] = (miss[c] || 0) + 1;
+      const open = S.repos.reduce((a, r) => a + r.alerts, 0);
+      document.getElementById('seclegend').innerHTML = `<span class="chip" style="cursor:default"><span class="dot alert"></span>ouvert <span class="num">${open}</span></span>` +
+        `<span class="chip" style="cursor:default"><span class="dot gap"></span>manque</span><span class="chip" style="cursor:default"><span class="dot look"></span>à regarder</span>` +
+        `<span class="chip" style="cursor:default"><span class="dot ok"></span>en place</span><span class="chip" style="cursor:default"><span class="dot"></span>inconnu</span>`;
+      document.getElementById('secgrid').innerHTML = '<tr><th>Dépôt</th>' + S.checks.map(([k, l]) => `<th class="cat">${esc(l)}<br><span class="num">${miss[k] || 0}</span> sans</th>`).join('') + '<th>Manques</th></tr>' +
+        S.repos.map(r => `<tr><td><a href="${href(r.url)}" style="color:var(--ink);text-decoration:none">${esc(short(r.repo))}</a></td>` +
+          S.checks.map(([k]) => { const v = r.cells[k] || {state: 'na', why: ''}; return `<td><span class="dot ${esc(v.state)}" title="${esc(v.why)}" aria-label="${esc(v.state + ' : ' + v.why)}"></span></td>`; }).join('') +
+          `<td class="num">${r.gaps}</td></tr>`).join('');
+      const rd = {optimistic: ['La matrice dit mieux que la mesure', '--v-phantom'], pessimistic: ['La mesure dit mieux que la matrice', '--v-stale'],
+        now_measured: ['Mesuré pour la première fois', '--v-declared'], undeclared: ['Absent de la matrice', '--v-none'], unread: ['Rien de mesuré', '--v-none'], agrees: ['D\'accord', '--v-verified']};
+      const dl = {present: 'en place', partial: 'partiel', absent: 'absent', unknown: 'inconnu'};
+      const M = S.matrix || [];
+      document.getElementById('matgrid').innerHTML = M.length ? '<tr><th>Contrôle</th><th>La matrice dit</th><th>Mesuré dans les dépôts</th><th style="text-align:left">Lecture</th></tr>' +
+        M.map(m => { const [l, c] = rd[m.reading] || [m.reading, '--muted']; const me = m.measured || {};
+          return `<tr><td style="white-space:normal;min-width:260px;text-align:left"><span class="num" style="color:var(--muted)">${esc(m.control)}</span><br>${esc(m.text)}</td><td>${esc(dl[m.declared] || m.declared || '·')}</td>` +
+            `<td class="num">${me.present || 0} en place · ${me.absent || 0} absent · ${me.unknown || 0} inconnu</td><td style="text-align:left;color:var(${c});white-space:normal">${esc(l)}</td></tr>`; }).join('') : '';
+      document.getElementById('matmeta').textContent = S.matrix_error ? 'Comparaison non faite : ' + S.matrix_error : M.length ? '' : 'Comparaison non faite : aucune matrice configurée.';
+    }
+
+    const C = D.coverage;
+    document.getElementById('cov-panel').hidden = !C;
+    if (C) {
+      const vc = {}; for (const r of C.repos) vc[r.verdict] = (vc[r.verdict] || 0) + 1;
+      const vs = C.verdicts.filter(([k]) => vc[k]);
+      document.getElementById('covbar').innerHTML = vs.map(([k, l]) => `<span style="flex:${vc[k]};background:var(--v-${k})" title="${esc(l)} : ${vc[k]}"></span>`).join('');
+      document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i style="background:var(--v-${k})"></i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
+      const word = {runs: 'tourne', phantom: 'fantôme', declared: 'déclarée', none: '·'};
+      document.getElementById('covgrid').innerHTML = '<tr><th>Dépôt</th>' + C.kinds.map(([, l]) => `<th>${esc(l)}</th>`).join('') + '<th style="text-align:left">Pourquoi</th></tr>' +
+        C.repos.map(r => `<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;background:var(--v-${r.verdict})"></i><a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
+          C.kinds.map(([k]) => `<td><span class="kc ${esc(r.kinds[k])}">${word[r.kinds[k]] || esc(r.kinds[k])}</span></td>`).join('') + `<td class="why">${esc(r.why)}</td></tr>`).join('');
+    }
+
+    const shown = rows.filter(r => (!state.cat || r.cat === state.cat) && (!state.repo || r.repo === state.repo));
+    document.getElementById('listhead').innerHTML = (state.cat || state.repo)
+      ? `${shown.length} PR · ${[state.cat && label[state.cat], state.repo && short(state.repo)].filter(Boolean).map(esc).join(' · ')} <button class="chip" data-clear="1" style="margin-left:8px;text-transform:none;letter-spacing:0">Tout afficher</button>`
+      : 'Toutes les PR';
+    document.getElementById('list').innerHTML = D.cats.map(([k, l]) => {
+      const conv = k === 'ordered';
+      const rs = shown.filter(r => r.cat === k).sort((a, b) => conv ? (b.convoy_size - a.convoy_size || a.convoy - b.convoy || a.rank - b.rank)
+        : (a.why.localeCompare(b.why) || a.repo.localeCompare(b.repo) || b.age - a.age));
+      if (!rs.length) return '';
+      let last = null;
+      return `<div class="group"><h3><i style="background:${color(k)}"></i>${esc(l)} <span class="num meta">${rs.length}</span></h3>` + rs.map(r =>
+        (conv && r.convoy !== last ? (last = r.convoy, `<p class="convoy">${r.convoy_size > 1 ? `Convoi de ${r.convoy_size} dans ${esc(short(r.repo))}, à fusionner dans cet ordre` : `Seule prête dans ${esc(short(r.repo))}, les PR qu'elle croise sont retenues ailleurs`}</p>`) : '') +
+        `<div class="row" style="border-left-color:${color(k)}"><span class="repo">${conv && r.convoy_size > 1 ? `<span class="rank">${r.rank}.</span>` : ''}${esc(short(r.repo))}${r.number ? ' #' + esc(r.number) : ''}</span>` +
+        (r.url ? `<a href="${href(r.url)}">${esc(r.title)}</a>` : `<span>${esc(r.title)}</span>`) +
+        `<span class="age" title="ouverte depuis ${days(r.age)}, dernière activité il y a ${days(r.idle)}">${days(r.age)}</span><span class="why">${esc(r.why)}</span></div>`).join('') + '</div>';
+    }).join('');
+  }
+
+  document.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.clear) { state.cat = state.repo = null; }
+    else if (b.dataset.repo !== undefined || b.dataset.cat !== undefined) {
+      const cat = b.dataset.cat || null, repo = b.dataset.repo || null;
+      if (cat && repo) { state.cat = cat; state.repo = repo; }
+      else if (cat) state.cat = state.cat === cat ? null : cat;
+      else state.repo = state.repo === repo ? null : repo;
+    } else return;
+    render();
+  });
+  render();
+
+  // ---- the app: navigation, home, flow
+  (function () {
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["pr", "Pull requests"], ["releases", "Releases"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["reglages", "Réglages"]];
+    const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
+    const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
+    const n = cats => rows.filter(r => cats.includes(r.cat)).length;
+    const lateNum = l => parseInt((l.why || '').replace(/\s/g, ''), 10) || 0;
+    const late = (D.ops ? D.ops.lines : []).filter(l => l.area === 'deploy' && l.state === 'late');
+    const wag = (D.train ? D.train.wagons : []).filter(w => ['gesture', 'overdue', 'loaded'].includes(w.state));
+    const holds = {}; for (const r of rows) if (r.cat === 'hold') holds[r.why] = (holds[r.why] || 0) + 1;
+    const topHolds = Object.entries(holds).sort((a, b) => b[1] - a[1]);
+    const phantom = D.coverage ? D.coverage.repos.filter(r => r.verdict === 'phantom').length : 0;
+    const alerts = D.ops ? D.ops.alerts.length : 0, gapsBackup = D.ops ? ((D.ops.counts.backup || {}).gap || 0) : 0;
+    const convoys = {}; for (const r of rows) if (r.cat === 'ordered' && r.convoy_size > 1) convoys[r.convoy] = [sh(r.repo), r.convoy_size];
+    const bigConvoys = Object.values(convoys).sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+    // navigation
+    const nav = document.getElementById('nav');
+    const badge = {pr: [n(HELD.concat(READY)), false], 'aujourd-hui': [sum(Object.values(holds)), true], releases: [wag.length, false],
+      ci: [phantom, phantom > 0], exploitation: [alerts + late.length, false], securite: [D.security ? sum(D.security.repos.map(r => r.alerts)) : 0, false]};
+    nav.innerHTML = '<div class="brand">' + esc(D.title) + '</div>' + VIEWS.map(([k, l]) => {
+      const b = badge[k]; return `<a href="#${k}" data-nav="${k}">${esc(l)}${b && b[0] ? `<span class="badge${b[1] ? ' hot' : ''}">${b[0]}</span>` : ''}</a>`; }).join('');
+    function route() {
+      const v = VIEWS.some(([k]) => '#' + k === location.hash) ? location.hash.slice(1) : VIEWS[0][0];
+      document.querySelectorAll('section[data-v]').forEach(s => s.classList.toggle('off', s.dataset.v !== v));
+      nav.querySelectorAll('a').forEach(a => a.dataset.nav === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+      document.getElementById('viewtitle').textContent = VIEWS.find(([k]) => k === v)[1];
+    }
+    window.addEventListener('hashchange', route);
+
+    // home: three questions
+    const li = (b, t) => `<li><b>${b}</b>${t}</li>`;
+    document.getElementById('home').innerHTML =
+      `<div class="card" style="border-top-color:var(--c-hold)"><h3>Ce qui t'attend</h3><div class="big" style="color:var(--c-hold)">${topHolds.length}</div><ul>` +
+        (topHolds.map(([w, c]) => li(c + ' PR', esc(w))).join('') || '<li>Aucun geste attendu.</li>') + `</ul><a class="go" href="#pr">Voir les PR retenues</a></div>` +
+      `<div class="card" style="border-top-color:var(--c-free)"><h3>Ce qui peut partir maintenant</h3><div class="big" style="color:var(--c-free)">${n(['free'])}</div><ul>` +
+        li(n(['free']), 'PR prêtes, voie libre') + li(n(['ordered']), 'PR prêtes, à passer dans l\'ordre') +
+        bigConvoys.map(([r, s]) => li(s, 'en convoi dans ' + esc(r))).join('') + `</ul><a class="go" href="#pr">Voir les convois</a></div>` +
+      `<div class="card" style="border-top-color:var(--v-phantom)"><h3>Ce qui cloche</h3><div class="big" style="color:var(--v-phantom)">${(phantom ? 1 : 0) + (alerts ? 1 : 0) + (late.length ? 1 : 0) + (gapsBackup ? 1 : 0)}</div><ul>` +
+        (phantom ? li(phantom, 'dépôts dont l’hébergeur refuse de lancer la CI') : '') + (late.length ? li(late.length, 'dépôts fusionnés mais pas appliqués ici') : '') +
+        (alerts ? li(alerts, 'alertes ouvertes du moteur') : '') + (gapsBackup ? li(gapsBackup, 'manques dans les sauvegardes') : '') +
+        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a></div>`;
+
+    // flow: the pipeline
+    const merged = sum(Object.values(D.flow || {}).map(sum));
+    const ahead = sum(wag.map(w => w.ahead || 0)), notApplied = sum(late.map(lateNum));
+    const stages = [[n(['branch']), 'Poussé sans PR', 'branches', 'stuck'], [n(HELD), 'PR retenues', 'PR', 'stuck'], [n(READY), 'PR prêtes', 'PR', ''],
+      [merged, 'Fusionné', 'PR en 7 jours', 'moving'], [ahead, 'Attend une release', 'commits', 'stuck'], [notApplied, 'Pas appliqué ici', 'commits', 'stuck']];
+    const worst = Math.max(...stages.slice(0, 2).map(s => s[0]));
+    document.getElementById('pipe').innerHTML = stages.map(([v, l, u, k], i) =>
+      `<div class="stage ${k === 'moving' ? 'moving' : (k === 'stuck' && i < 2 && v === worst && v ? 'stuck' : '')}"><div class="n">${i === 3 && v >= 1000 ? '≥ ' : ''}${esc(Number(v).toLocaleString('fr-FR'))}</div><div class="l">${esc(l)}</div><div class="u">${esc(u)}</div></div>`).join('');
+    document.getElementById('pipenote').textContent = (topHolds[0] ? `Le plus gros bouchon : ${topHolds[0][1]} PR derrière un seul geste (${topHolds[0][0]}). ` : '') +
+      'Les unités changent le long de la chaîne : des branches, puis des PR, puis des commits.';
+
+    // flow: one line per repo
+    const per = {};
+    const at = r => (per[sh(r)] ||= {repo: sh(r), b: 0, held: 0, ready: 0, merged: 0, ahead: 0, late: 0});
+    for (const r of rows) { const p = at(r.repo); if (r.cat === 'branch') p.b++; else if (HELD.includes(r.cat)) p.held++; else p.ready++; }
+    for (const [r, v] of Object.entries(D.flow || {})) at(r).merged = sum(v);
+    for (const w of wag) at(w.repo).ahead = w.ahead || 0;
+    for (const l of late) at(l.name).late = lateNum(l);
+    const all = Object.values(per).sort((a, b) => (b.held + b.ready + b.merged) - (a.held + a.ready + a.merged));
+    const cols = [['b', 'Sans PR', '--c-branch'], ['held', 'Retenues', '--c-hold'], ['ready', 'Prêtes', '--c-free'], ['merged', 'Fusions 7 j', '--accent'], ['ahead', 'Attend release', '--s-gesture'], ['late', 'Pas appliqué', '--v-none']];
+    const mx = Object.fromEntries(cols.map(([k]) => [k, Math.max(1, ...all.map(p => p[k]))]));
+    let showAll = false;
+    function grid() {
+      const q = document.getElementById('fluxfilter').value.trim().toLowerCase();
+      const list = all.filter(p => !q || p.repo.toLowerCase().includes(q)), cut = showAll || q ? list : list.slice(0, 20);
+      document.getElementById('fluxgrid').innerHTML = '<tr><th>Dépôt</th>' + cols.map(([, l]) => `<th>${l}</th>`).join('') + '</tr>' + cut.map(p =>
+        `<tr><td>${esc(p.repo)}</td>` + cols.map(([k, , c]) => p[k] ? `<td><span class="bub" style="background:var(${c});width:${4 + Math.round(14 * Math.sqrt(p[k] / mx[k]))}px;height:${4 + Math.round(14 * Math.sqrt(p[k] / mx[k]))}px"></span><span class="num">${esc(Number(p[k]).toLocaleString('fr-FR'))}</span></td>` : '<td><span class="zero">·</span></td>').join('') + '</tr>').join('');
+      document.getElementById('fluxmore').innerHTML = cut.length < list.length ? `${cut.length} dépôts sur ${list.length}, les plus actifs. <button class="chip" id="fluxall">Tout afficher</button>` : `${list.length} dépôts`;
+      const b = document.getElementById('fluxall'); if (b) b.onclick = () => { showAll = true; grid(); };
+    }
+    document.getElementById('fluxfilter').addEventListener('input', grid);
+    grid(); route();
+  })();
+}
+
+function nothing(why) {
+  document.getElementById("viewtitle").textContent = "Vigie";
+  document.getElementById("emptywhy").textContent = why;
+  document.getElementById("empty").hidden = false;
+  for (const s of document.querySelectorAll("section[data-v]")) s.classList.add("off");
+}
+
+fetch("/api/readings", { cache: "no-store" })
+  .then((r) => (r.ok ? r.json() : Promise.reject(new Error("le serveur a répondu " + r.status))))
+  .then((D) => {
+    const missing = D.missing || [];
+    const where = document.getElementById("where");
+    where.textContent = missing.length
+      ? "Relevés absents : " + missing.map((m) => FILES[m] || m).join(", ") + ". Les autres sont affichés."
+      : "Les six relevés sont là. Ils sont écrits par les scripts de collecte, jamais par cette app.";
+    if (missing.includes("tower")) {
+      nothing("Le relevé des PR n'a pas encore été écrit. Lance la collecte (python collect/run_all.py), puis indique son dossier de sortie dans data/vigie.json, clé « readings », ou dans la variable VIGIE_READINGS.");
+      return;
+    }
+    start(D);
+  })
+  .catch((e) => nothing("Le serveur de Vigie ne répond pas (" + e.message + "). Rien d'ancien n'est affiché : les relevés ne sont pas gardés sur cet appareil."));
+
+// The kit draws the connection state in a corner of the page, when its UI is installed.
+if (globalThis.hubui && globalThis.hubui.status) globalThis.hubui.status.mount({ health: "/api/health", keep: "/api/hub/keep" });
+
+// The colours (the kit's /ui/look.js, the kit's ADR-2026-12-25-kit-look): day, night or auto, shared by the kit apps of this
+// machine, and the app's palettes once web/look.json lists two or more, each with its rule in web/look.css.
+if (globalThis.hubui && globalThis.hubui.look) globalThis.hubui.look.mount("#look").catch(() => undefined);
+
+// The browser installs the app and opens it offline (the kit's ADR-028); a refusal (a browser without it) changes nothing.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+
+// The notifications: shown only where they can work (a secure page, a service worker, the server's key). The
+// permission is asked from the click alone. Loaded apart, so the page works when the module is missing.
+import("/kit/push.js")
+  .then(async (push) => {
+    if (!push.pushSupported()) return;
+    const state = await push.pushState();
+    if (!state.publicKey) return;
+    const $ = (id) => document.getElementById(id);
+    const show = async (note) => {
+      const on = !!(await push.currentSubscription());
+      $("push-state").textContent = note || (on ? "actives sur cet appareil" : push.permission() === "denied" ? "refusées dans ce navigateur" : "désactivées");
+      $("push-on").hidden = on;
+      $("push-off").hidden = !on;
+      $("push-test").hidden = !on || !state.sending;
+    };
+    // Each button follows the kit's convention (hubui.act, kit/template/ui/hubui.js): busy from the click until the
+    // browser and the server answer, the outcome written in place in the state line (role=status), ✓ or ✕ before it.
+    const act = (id, fn, ok) => hubui.act($(id), fn, { status: $("push-state"), ok: () => show(ok), error: (e) => show(e.message) });
+    act("push-on", () => push.subscribe({ label: navigator.platform || "" }));
+    act("push-off", () => push.unsubscribe());
+    act("push-test", () => push.sendTest(), "actives ; notification de test envoyée");
+    await show();
+    // It enters as everything the kit shows does (ui/motion.js, the kit's ADR-072), never a cold pop.
+    if (window.hubui && window.hubui.enter) window.hubui.enter($("push"));
+    else $("push").hidden = false;
+  })
+  .catch(() => undefined);
+
+// The other ways to be told (the kit's ADR-2026-12-25-kit-alerts-and-ai-choice): ntfy, Telegram, a mail, and their setting on
+// the app's own PC. The section stays hidden when the server offers none.
+// An app that uses an AI lets its owner choose who provides it the same way: createAiChoice on the server
+// (vendor/hub-web-kit/README.md, « The choice of a provider »), then mountAiChoice("#ai") from /kit/ai-choice.js here.
+import("/kit/alerts.js").then(({ mountAlerts }) => mountAlerts("#alerts")).catch(() => undefined);

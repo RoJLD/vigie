@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="État d'exploitation d'une machine : ce qui est fusionné mais pas encore appliqué sur place, l'état des sauvegardes et du coffre, les exercices de restauration, et les alertes ouvertes. Trois blocs, une ligne par élément avec son état et sa raison, puis les alertes les plus graves. Aussi appelé écart de déploiement, drift, tableau de bord d'exploitation.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: one column; a three-figure strip (one per area), then one panel per area with a row per line, then the gravest alerts. Same tokens as the tower's page. */
+:root {
+  --bg: #f4f6f8; --panel: #ffffff; --ink: #16212b; --muted: #5d6b78; --line: #d9e0e6; --accent: #0b5cad;
+  --o-gap: #c0322b; --o-late: #b86e00; --o-unknown: #7a8691; --o-ok: #24893f;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --o-gap: #f0655d; --o-late: #f0a63a; --o-unknown: #8b98a5; --o-ok: #55c873; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --o-gap: #f0655d; --o-late: #f0a63a; --o-unknown: #8b98a5; --o-ok: #55c873; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans); padding: 24px 16px 48px; }
+main { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; text-wrap: balance; }
+h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; }
+.meta { color: var(--muted); font-size: 13px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.fig { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; }
+.fig .l { font-weight: 500; }
+.fig .v { font-family: var(--mono); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; }
+.fig .v span i, .st i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
+.rows { display: flex; flex-direction: column; }
+.row { display: grid; grid-template-columns: 96px minmax(180px, 280px) 1fr; gap: 4px 14px; padding: 8px 0 8px 10px; border-left: 3px solid var(--line); border-bottom: 1px solid var(--line); align-items: baseline; }
+.row:last-child { border-bottom: 0; }
+.st { font-size: 12.5px; font-weight: 500; white-space: nowrap; }
+.name { font-weight: 500; overflow-wrap: anywhere; }
+.why { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.tag { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; margin-left: 6px; white-space: nowrap; font-family: var(--mono); }
+details { margin-top: 4px; }
+summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.alert { display: grid; grid-template-columns: 64px 1fr auto; gap: 2px 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; align-items: baseline; }
+.alert:last-child { border-bottom: 0; }
+.alert .lv { font-family: var(--mono); font-size: 12px; }
+.alert .m { color: var(--muted); grid-column: 2 / 4; overflow-wrap: anywhere; }
+.alert .a { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+.note { color: var(--muted); font-size: 13px; margin: 0; }
+@media (max-width: 640px) { .row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <section class="panel"><div class="figs" id="figs"></div></section>
+  <div id="areas" style="display:flex;flex-direction:column;gap:20px"></div>
+  <section class="panel" id="nodes-panel" hidden>
+    <h2 id="nodes-head">Nœuds du cluster</h2>
+    <div id="nodes"></div>
+  </section>
+  <section class="panel" id="worst-panel" hidden>
+    <h2>Les alertes les plus graves, les plus anciennes d'abord</h2>
+    <div id="worst"></div>
+  </section>
+  <section class="panel">
+    <h2>Comment lire</h2>
+    <p class="note" id="how"></p>
+  </section>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const el = (t, a = {}, ...kids) => { const e = document.createElement(t);
+  for (const [k, v] of Object.entries(a)) { if (k === "text") e.textContent = v; else e.setAttribute(k, v); }
+  e.append(...kids.filter(k => k != null)); return e; };
+const fr = n => String(n).replace(".", ",");
+const color = k => `var(--o-${k})`;
+const LABEL = Object.fromEntries(D.states);
+
+document.getElementById("title").textContent = D.title;
+document.getElementById("meta").textContent = `${D.machine ? "machine " + D.machine + " · " : ""}relevé du ${D.at.slice(0, 16).replace("T", " à ")} UTC`;
+
+document.getElementById("figs").replaceChildren(...D.areas.map(([a, label]) => {
+  const c = D.counts[a], worst = D.states.map(([s]) => s).find(s => c[s]) || "ok";
+  return el("div", { class: "fig", style: `border-left-color:${color(worst)}` }, el("div", { class: "l", text: label }),
+    el("div", { class: "v" }, ...D.states.filter(([s]) => c[s]).map(([s, l]) => el("span", {}, el("i", { style: `background:${color(s)}` }), `${c[s]} ${l.toLowerCase()}`))));
+}));
+
+const row = x => el("div", { class: "row", style: `border-left-color:${color(x.state)}` },
+  el("span", { class: "st", style: `color:${color(x.state)}` }, el("i", { style: `background:${color(x.state)}` }), LABEL[x.state]),
+  el("span", { class: "name" }, x.name, x.control ? el("span", { class: "tag", title: "contrôle de la matrice de sécurité", text: x.control }) : null),
+  el("span", { class: "why", text: x.why }));
+document.getElementById("areas").replaceChildren(...D.areas.map(([a, label]) => {
+  const mine = D.lines.filter(x => x.area === a), loud = mine.filter(x => x.state !== "ok"), quiet = mine.filter(x => x.state === "ok");
+  return el("section", { class: "panel" }, el("h2", { text: label }), el("div", { class: "rows" }, ...loud.map(row)),
+    quiet.length ? el("details", {}, el("summary", { text: `${quiet.length} en ordre` }), el("div", { class: "rows" }, ...quiet.map(row))) : null,
+    mine.length ? null : el("p", { class: "note", text: "Rien de relevé." }));
+}));
+
+if ((D.nodes || []).length) {
+  document.getElementById("nodes-panel").hidden = false;
+  document.getElementById("nodes-head").textContent = `Nœuds de ${D.cluster || "cluster"} : charge à l'instant du relevé`;
+  const gauge = (v, label) => el("span", { style: "display:inline-flex;align-items:center;gap:6px;min-width:150px;font-family:var(--mono);font-size:12px;color:var(--muted)" }, label,
+    el("span", { style: "display:inline-block;width:70px;height:8px;border-radius:2px;background:var(--line);overflow:hidden" },
+      el("span", { style: `display:block;height:8px;width:${v == null ? 0 : Math.max(2, v)}%;background:${v != null && v >= 70 ? color("late") : "var(--accent)"}` })),
+    v == null ? "non lu" : `${v} %`);
+  document.getElementById("nodes").replaceChildren(...D.nodes.map(n => { const s = !n.ready ? "gap" : !n.schedulable ? "late" : "ok";
+    return el("div", { class: "row", style: `border-left-color:${color(s)}` },
+      el("span", { class: "st", style: `color:${color(s)}` }, el("i", { style: `background:${color(s)}` }), !n.ready ? "Ne répond pas" : !n.schedulable ? "À l'écart" : "Répond"),
+      el("span", { class: "name", text: n.name }), el("span", { style: "display:flex;flex-wrap:wrap;gap:6px 18px" }, gauge(n.cpu_pct, "processeur"), gauge(n.mem_pct, "mémoire"))); }));
+}
+
+if (D.worst_alerts.length) {
+  document.getElementById("worst-panel").hidden = false;
+  document.getElementById("worst").replaceChildren(...D.worst_alerts.map(a => el("div", { class: "alert" },
+    el("span", { class: "lv", style: `color:${color(a.level === "warn" ? "late" : "gap")}`, text: a.level }),
+    el("span", { text: a.subject + (a.projects > 1 ? ` (dans ${a.projects} projets)` : ` (${a.project})`) }),
+    el("span", { class: "a", text: a.since_days == null ? "" : `depuis ${fr(a.since_days)} j` }), el("span", { class: "m", text: a.message }))));
+}
+
+document.getElementById("how").textContent =
+  "Cette page ne lit que cette machine. « En retard » : quelque chose est fusionné ou dû, et pas encore appliqué ici. « Manque » : une protection n'est pas en place. " +
+  "« Non lu » : la machine ne peut pas le dire, ce qui n'est pas une bonne nouvelle en soi. " +
+  (D.engine_asked ? "Les lignes du moteur viennent de ses propres commandes de lecture, sans rien recalculer." : "Le moteur n'a pas été interrogé : réglez la clé ops.brain.") +
+  (D.page_control ? ` Cette page répond au contrôle ${D.page_control} de la matrice de sécurité.` : "");
+</script>
+</body>
+</html>

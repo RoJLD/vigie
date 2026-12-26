@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="Sécurité par dépôt. Pour chaque dépôt, sept contrôles : scan de secrets, vulnérabilités connues, dépendances verrouillées, actions épinglées, permissions des workflows, protection de la branche et politique de sécurité. Chaque case dit si la protection est en place, manque, ou si quelque chose est ouvert. Une bande de synthèse filtrable, puis un tableau avec une ligne par dépôt. Aussi appelé posture de sécurité, security scorecard.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: one column; verdict strip, a count per check, then one table, a row per repository, a column per check; a row opens on its details. Same tokens as the tower's page. */
+:root {
+  --bg: #f4f6f8; --panel: #ffffff; --ink: #16212b; --muted: #5d6b78; --line: #d9e0e6; --accent: #0b5cad;
+  --p-alert: #c0322b; --p-gaps: #b86e00; --p-sound: #24893f; --p-unknown: #7a7f87; --p-look: #6d4bb5;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --p-alert: #f0655d; --p-gaps: #f0a63a; --p-sound: #55c873; --p-unknown: #8b9099; --p-look: #a98bea; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --p-alert: #f0655d; --p-gaps: #f0a63a; --p-sound: #55c873; --p-unknown: #8b9099; --p-look: #a98bea; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans); padding: 24px 16px 48px; }
+main { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; text-wrap: balance; }
+h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; }
+.meta { color: var(--muted); font-size: 13px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+.bar { display: flex; height: 26px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.bar button { border: 0; padding: 0; cursor: pointer; min-width: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink);
+  font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+.chip i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.chip b { font-family: var(--mono); font-weight: 500; }
+.chip[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.check { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; }
+.check .l { font-size: 12.5px; color: var(--muted); }
+.check .v { font-family: var(--mono); font-size: 13px; }
+.check .v b { font-weight: 500; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 6px; text-align: center; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); vertical-align: bottom; max-width: 96px; line-height: 1.2; }
+td.repo, th.repo { text-align: left; min-width: 230px; max-width: none; }
+td.repo a { color: var(--ink); font-family: var(--mono); font-size: 12.5px; text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
+td.repo a:hover { color: var(--accent); text-decoration: underline; }
+.tag { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
+.tag.pub { color: var(--ink); border-color: var(--ink); }
+.verdict { display: flex; align-items: center; gap: 7px; font-size: 12.5px; margin-top: 3px; font-weight: 500; }
+.verdict i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.cell { display: inline-block; min-width: 62px; padding: 2px 6px; border-radius: 3px; font-size: 12px; white-space: nowrap; border: 1px solid transparent; cursor: default; }
+.cell.alert { background: var(--p-alert); color: #fff; }
+.cell.gap { border-color: var(--p-gaps); color: var(--p-gaps); }
+.cell.look { border-color: var(--p-look); color: var(--p-look); }
+.cell.ok { color: var(--p-sound); }
+.cell.accepted, .cell.unknown { color: var(--muted); }
+.cell.na { color: var(--line); }
+details { margin-top: 6px; }
+summary { cursor: pointer; color: var(--accent); font-size: 12.5px; }
+.d { display: grid; grid-template-columns: 150px 1fr; gap: 3px 10px; margin: 6px 0 0; font-size: 12.5px; text-align: left; }
+.d .k { color: var(--muted); }
+.d .p { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.note { color: var(--muted); font-size: 13px; margin: 0; }
+.note .warn { color: var(--p-alert); }
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <section class="panel">
+    <h2>Où en est chaque dépôt</h2>
+    <div class="bar" id="bar"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <section class="panel">
+    <h2>Par contrôle, sur tous les dépôts</h2>
+    <div class="checks" id="checks"></div>
+  </section>
+  <section class="panel">
+    <h2>Face à la matrice de sécurité : ce qu'elle déclare, ce qui est mesuré</h2>
+    <div class="scroll"><table id="matrix"></table></div>
+    <p class="note" id="matrixnote" style="margin-top:10px"></p>
+  </section>
+  <section class="panel">
+    <h2 id="gridhead">Par dépôt</h2>
+    <div class="scroll"><table id="grid"></table></div>
+  </section>
+  <section class="panel">
+    <h2>Comment lire</h2>
+    <p class="note" id="how"></p>
+    <p class="note" id="sources" style="margin-top:8px"></p>
+  </section>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const el = (t, a = {}, ...kids) => { const e = document.createElement(t);
+  for (const [k, v] of Object.entries(a)) { if (k === "text") e.textContent = v; else if (k === "on") e.addEventListener("click", v); else e.setAttribute(k, v); }
+  e.append(...kids.filter(k => k != null)); return e; };
+const color = k => `var(--p-${k})`;
+const CELL = { alert: "ouvert", look: "à voir", gap: "manque", accepted: "accepté", ok: "en place", unknown: "non lu", na: "·" };
+let filter = null;
+
+document.getElementById("title").textContent = D.title;
+const pub = D.repos.filter(r => !r.private).length;
+document.getElementById("meta").textContent = `${D.repos.length} dépôts actifs sur ${D.settings.active_days} jours, dont ${pub} publics · relevé du ${D.at.slice(0, 16).replace("T", " à ")} UTC`;
+
+function strip() {
+  const bar = document.getElementById("bar"), legend = document.getElementById("legend");
+  bar.replaceChildren(); legend.replaceChildren();
+  for (const [key, label] of D.verdicts) {
+    const n = D.repos.filter(r => r.verdict === key).length;
+    if (!n) continue;
+    const toggle = () => { filter = filter === key ? null : key; strip(); grid(); };
+    bar.append(el("button", { style: `flex:${n};background:${color(key)}`, title: `${label} : ${n}`, "aria-label": `${label} : ${n}`, on: toggle }));
+    legend.append(el("button", { class: "chip", "aria-pressed": String(filter === key), on: toggle },
+      el("i", { style: `background:${color(key)}` }), el("b", { text: n }), el("span", { text: label })));
+  }
+}
+
+document.getElementById("checks").replaceChildren(...D.checks.map(([k, l]) => {
+  const n = s => D.repos.filter(r => r.cells[k].state === s).length;
+  const bits = [n("alert") ? `${n("alert")} ouvert` : null, n("look") ? `${n("look")} à voir` : null, `${n("gap")} manque`, `${n("ok")} en place`].filter(Boolean);
+  return el("div", { class: "check", style: `border-left-color:${n("alert") ? color("alert") : n("gap") + n("look") ? color("gaps") : color("sound")}` },
+    el("div", { class: "l", text: l }), el("div", { class: "v", text: bits.join(" · ") }));
+}));
+
+const READING = { optimistic: ["la matrice est plus optimiste que la mesure", "alert"], now_measured: ["la matrice disait « inconnu », c'est maintenant mesuré", "look"],
+  pessimistic: ["en place partout où c'est mesuré", "sound"], undeclared: ["contrôle absent de la matrice lue", "gaps"], unread: ["rien n'a été mesuré : ni confirmé, ni démenti", "look"], agrees: ["la mesure confirme la matrice", "sound"] };
+const WORD = { present: "présent", partial: "partiel", absent: "absent", unknown: "inconnu", "": "" };
+const mt = document.getElementById("matrix");
+mt.append(el("tr", {}, el("th", { class: "repo", text: "Contrôle de la matrice" }), el("th", { text: "Déclaré" }), el("th", { text: "Mesuré, en dépôts" }), el("th", { class: "repo", text: "Lecture" })));
+for (const m of D.matrix || []) {
+  const c = m.measured, [label, tone] = READING[m.reading];
+  mt.append(el("tr", {}, el("td", { class: "repo" }, el("span", { class: "tag", style: "margin-left:0;margin-right:6px", text: m.control }), el("span", { text: m.text || "" }),
+      m.absent_in.length ? el("details", {}, el("summary", { text: `absent dans ${c.absent} dépôt(s)` }), el("div", { class: "p", style: "font-family:var(--mono);font-size:12px;overflow-wrap:anywhere", text: m.absent_in.join(", ") })) : null),
+    el("td", { text: WORD[m.declared] }),
+    el("td", { style: "white-space:nowrap;font-family:var(--mono);font-size:12.5px", text: [c.present ? `${c.present} présent` : null, c.partial ? `${c.partial} partiel` : null, c.absent ? `${c.absent} absent` : null, c.unknown ? `${c.unknown} inconnu` : null].filter(Boolean).join(" · ") }),
+    el("td", { class: "repo", style: `color:${color(tone)};min-width:200px` , text: label })));
+}
+document.getElementById("matrixnote").textContent = D.matrix_error ? `Comparaison non faite : ${D.matrix_error}.`
+  : `La matrice lue compte ${D.matrix_controls} contrôles. Son état vient de la lecture d'un endroit, souvent le gabarit du kit ; la mesure porte sur chaque dépôt actif. Seuls les contrôles que cette page sait mesurer sont listés.`;
+
+function grid() {
+  const rows = D.repos.filter(r => !filter || r.verdict === filter), labels = Object.fromEntries(D.verdicts);
+  document.getElementById("gridhead").textContent = filter ? `${rows.length} dépôt(s) : ${labels[filter]}` : "Par dépôt, les publics d'abord";
+  const t = document.getElementById("grid");
+  t.replaceChildren(el("tr", {}, el("th", { class: "repo", text: "Dépôt" }), ...D.checks.map(([, l]) => el("th", { text: l }))));
+  for (const r of rows) {
+    const td = el("td", { class: "repo" }, el("a", { href: /^https?:\/\//i.test(r.url) ? r.url : "#", target: "_blank", rel: "noopener", text: r.repo }),
+      el("span", { class: "tag" + (r.private ? "" : " pub"), text: r.private ? "privé" : "public" }),
+      el("div", { class: "verdict" }, el("i", { style: `background:${color(r.verdict)}` }),
+        el("span", { text: r.verdict === "sound" || r.verdict === "unknown" ? labels[r.verdict] : [r.alerts ? `${r.alerts} ouvert(s)` : null, r.gaps ? `${r.gaps} manque(s)` : null].filter(Boolean).join(", ") })));
+    const d = el("details", {}, el("summary", { text: "le détail" }));
+    const box = el("div", { class: "d" });
+    for (const [k, l] of D.checks) if (r.cells[k].state !== "na") box.append(el("span", { class: "k", text: l }), el("span", { text: r.cells[k].why }));
+    for (const p of r.sensitive) box.append(el("span", { class: "k", text: "nom à regarder" }), el("span", { class: "p", text: p }));
+    if (r.sensitive_count > r.sensitive.length) box.append(el("span", { class: "k", text: "" }), el("span", { text: `et ${r.sensitive_count - r.sensitive.length} autre(s)` }));
+    for (const u of r.unpinned) box.append(el("span", { class: "k", text: "actions non épinglées" }), el("span", { class: "p", text: `${u.file} : ${u.uses.join(", ")}` }));
+    if (r.tree_truncated) box.append(el("span", { class: "k", text: "attention" }), el("span", { text: "dépôt trop grand : l’hébergeur a tronqué la liste de ses fichiers, des noms ont pu échapper" }));
+    d.append(box); td.append(d);
+    t.append(el("tr", {}, td, ...D.checks.map(([k, l]) => el("td", {}, el("span", { class: "cell " + r.cells[k].state, title: `${l} : ${r.cells[k].why}`, text: CELL[r.cells[k].state] })))));
+  }
+}
+
+document.getElementById("how").textContent =
+  "« Ouvert » : l’hébergeur tient une alerte ouverte. « À voir » : un fichier suivi porte un nom qui évoque un secret ; rien n'a été ouvert, donc rien ne dit qu'il en contient un. " +
+  "« Manque » : la protection n'est pas en place. « Non lu » : l’hébergeur ne le dit pas, souvent parce que le réglage n'existe pas pour un dépôt privé sur l'offre actuelle. " +
+  "Aucune valeur de secret n'est lue ni affichée : pour une alerte la page ne connaît qu'un compte, pour un fichier que son chemin." +
+  (D.settings.coverage_read ? "" : " La carte de couverture n'a pas été lue : un scan de secrets qui tourne en CI n'est pas compté.");
+document.getElementById("sources").replaceChildren(...D.sources.flatMap(s => [el("span", { text: `${s.name} : ${s.count} dépôt(s)` }), s.error ? el("span", { class: "warn", text: ` (${s.error})` }) : null, el("span", { text: " · " })]).filter(Boolean).slice(0, -1));
+strip(); grid();
+</script>
+</body>
+</html>

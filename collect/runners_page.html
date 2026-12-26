@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="Charge des runners de CI sur les derniers jours. La page dit où les jobs ont tourné, combien de minutes ils ont pris, combien de temps ils ont attendu avant de démarrer, et quels jobs coûtent le plus de temps. Quatre chiffres en tête, un tableau par groupe de runners, un par dépôt, puis les jobs les plus lourds. Aussi appelé CI load, minutes de CI, file d'attente des runners.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: one column; four figures, then three tables (runner pools, repositories, heaviest jobs), each with a small per-day bar row. Same tokens as the tower's page. */
+:root {
+  --bg: #f4f6f8; --panel: #ffffff; --ink: #16212b; --muted: #5d6b78; --line: #d9e0e6; --accent: #0b5cad;
+  --warn: #c0322b; --hold: #b86e00; --good: #24893f;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --warn: #f0655d; --hold: #f0a63a; --good: #55c873; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --warn: #f0655d; --hold: #f0a63a; --good: #55c873; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans); padding: 24px 16px 48px; }
+main { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; text-wrap: balance; }
+h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; }
+.meta { color: var(--muted); font-size: 13px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.fig { border-left: 3px solid var(--line); padding: 2px 0 2px 12px; }
+.fig .v { font: 500 24px/1.15 var(--mono); font-variant-numeric: tabular-nums; }
+.fig .l { color: var(--muted); font-size: 13px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 7px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-weight: 500; color: var(--muted); }
+td:first-child, th:first-child { text-align: left; white-space: normal; }
+td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+td a { color: var(--ink); font-family: var(--mono); font-size: 12.5px; text-decoration: none; font-weight: 500; }
+td a:hover { color: var(--accent); text-decoration: underline; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: var(--mono); font-size: 12.5px; }
+.sub { color: var(--muted); font-size: 12px; }
+.tag { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
+.short { color: var(--warn); font-weight: 500; }
+.spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; vertical-align: middle; }
+.spark b { width: 7px; background: var(--accent); border-radius: 1px; min-height: 1px; opacity: .85; }
+.spark b.z { background: var(--line); }
+.share { display: inline-block; height: 8px; border-radius: 2px; background: var(--accent); vertical-align: middle; margin-right: 8px; min-width: 2px; }
+.note { color: var(--muted); font-size: 13px; margin: 0; }
+.note + .note { margin-top: 8px; }
+.note .warn { color: var(--warn); }
+ul.unread { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+ul.unread b { color: var(--ink); font-weight: 500; }
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <section class="panel"><div class="figs" id="figs"></div></section>
+  <section class="panel">
+    <h2>Par groupe de runners</h2>
+    <div class="scroll"><table id="pools"></table></div>
+  </section>
+  <section class="panel">
+    <h2>Les jobs qui coûtent le plus de temps</h2>
+    <div class="scroll"><table id="heavy"></table></div>
+  </section>
+  <section class="panel">
+    <h2>Par dépôt</h2>
+    <div class="scroll"><table id="repos"></table></div>
+  </section>
+  <section class="panel">
+    <h2>Ce que cette page ne voit pas</h2>
+    <ul class="unread" id="unread"></ul>
+    <p class="note" id="how" style="margin-top:10px"></p>
+  </section>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const el = (t, a = {}, ...kids) => { const e = document.createElement(t);
+  for (const [k, v] of Object.entries(a)) { if (k === "text") e.textContent = v; else e.setAttribute(k, v); }
+  e.append(...kids.filter(k => k != null)); return e; };
+const fr = n => Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+const dur = m => m >= 90 ? `${fr(Math.round(m / 6) / 10)} h` : `${fr(m)} min`;
+const wait = s => s >= 90 ? `${fr(Math.round(s / 6) / 10)} min` : `${fr(Math.round(s))} s`;
+const spark = v => { const max = Math.max(1, ...v);
+  return el("span", { class: "spark", title: v.map((x, i) => `${D.days[i].slice(5)} : ${fr(x)} min`).join(" · "), role: "img", "aria-label": "minutes par jour" },
+    ...v.map(x => el("b", x ? { style: `height:${Math.max(2, Math.round(22 * x / max))}px` } : { class: "z", style: "height:2px" }))); };
+const head = (...cols) => el("tr", {}, ...cols.map(c => el("th", { text: c })));
+
+document.getElementById("title").textContent = D.title;
+document.getElementById("meta").textContent = `${D.settings.days} derniers jours · relevé du ${D.at.slice(0, 16).replace("T", " à ")} UTC`;
+
+const T = D.total, fig = (v, l, c) => el("div", { class: "fig", style: c ? `border-left-color:var(--${c})` : "" }, el("div", { class: "v", text: v }), el("div", { class: "l", text: l }));
+document.getElementById("figs").replaceChildren(
+  fig(dur(T.minutes), `de runners occupés, sur ${fr(T.jobs)} jobs`),
+  fig(wait(T.wait_p90), `d'attente avant le démarrage pour 1 job sur 10 (médiane ${wait(T.wait_median)})`, T.short ? "warn" : "good"),
+  fig(fr(D.refused), "exécutions refusées avant la première étape", D.refused ? "warn" : "good"),
+  fig(dur(T.billed), "comptées sur le forfait (dépôts privés, pondérées)", T.billed ? "hold" : "good"));
+
+const pools = document.getElementById("pools");
+pools.append(head("Runners", "Jobs", "Occupés", "Part", "Attente médiane", "1 job sur 10 attend", "Par jour"));
+for (const p of D.pools) pools.append(el("tr", {},
+  el("td", {}, el("span", { class: "mono", text: p.name }), p.kind === "self" ? el("span", { class: "tag", text: p.online ? (p.busy_now ? "en ligne, occupé" : "en ligne, libre") : "hors ligne" }) : null,
+    p.short ? el("div", { class: "short", text: "à court : des jobs attendent un runner" }) : null),
+  el("td", { class: "n", text: fr(p.jobs) }), el("td", { class: "n", text: dur(p.minutes) }),
+  el("td", { class: "n" }, el("span", { class: "share", style: `width:${Math.round(60 * p.minutes / Math.max(1, T.minutes))}px` }), el("span", { text: `${Math.round(100 * p.minutes / Math.max(1, T.minutes))} %` })),
+  el("td", { class: "n", text: wait(p.wait_median) }), el("td", { class: "n" + (p.short ? " short" : ""), text: wait(p.wait_p90) }), el("td", {}, spark(p.per_day))));
+if (!D.pools.length) pools.append(el("tr", {}, el("td", { colspan: "7", text: "Aucun job n'a tourné sur la période." })));
+
+const heavy = document.getElementById("heavy");
+heavy.append(head("Job", "Runners", "Passages", "Total", "Part", "Durée médiane", "Le plus long"));
+for (const h of D.heaviest) heavy.append(el("tr", {},
+  el("td", {}, el("span", { class: "mono", text: h.job }), el("div", { class: "sub", text: h.repo })), el("td", { class: "mono", text: h.pool.replace("hébergé · ", "") }),
+  el("td", { class: "n", text: fr(h.runs) }), el("td", { class: "n", text: dur(h.minutes) }),
+  el("td", { class: "n" }, el("span", { class: "share", style: `width:${Math.round(60 * h.minutes / Math.max(1, T.minutes))}px` }), el("span", { text: `${Math.round(100 * h.minutes / Math.max(1, T.minutes))} %` })),
+  el("td", { class: "n", text: dur(h.median) }), el("td", { class: "n", text: dur(h.longest) })));
+
+const repos = document.getElementById("repos");
+repos.append(head("Dépôt", "Exécutions", "Refusées", "Jobs", "Occupés", "1 job sur 10 attend", "Par jour"));
+for (const r of D.repos) repos.append(el("tr", {},
+  el("td", {}, el("a", { href: /^https?:\/\//i.test(r.url) ? r.url : "#", target: "_blank", rel: "noopener", text: r.repo }), el("span", { class: "tag", text: r.private ? "privé" : "public" }),
+    r.unread_runs ? el("div", { class: "sub", text: `${fr(r.unread_runs)} exécution(s) plus anciennes non lues : les chiffres portent sur les ${D.settings.runs_per_repo} dernières` }) : null),
+  el("td", { class: "n", text: fr(r.runs) }), el("td", { class: "n" + (r.refused ? " short" : ""), text: r.refused ? fr(r.refused) : "" }),
+  el("td", { class: "n", text: r.jobs ? fr(r.jobs) : "" }), el("td", { class: "n", text: r.jobs ? dur(r.minutes) : "" }),
+  el("td", { class: "n", text: r.jobs ? wait(r.wait_p90) : "" }), el("td", {}, r.jobs ? spark(r.per_day) : null)));
+
+const unread = [...D.unread.map(u => [u.name, u.note]), ...D.sources.filter(s => s.error).map(s => [s.name, s.error])];
+document.getElementById("unread").replaceChildren(...(unread.length ? unread : [["Rien de déclaré", "aucun autre groupe de runners n'est nommé dans la configuration"]])
+  .map(([n, t]) => el("li", {}, el("b", { text: n }), el("span", { text: " : " + t }))));
+document.getElementById("how").textContent =
+  `L'attente est le temps entre la création d'un job et son démarrage sur un runner. Un groupe est « à court » quand 1 job sur 10 attend plus de ${wait(D.settings.slow_wait_seconds)}. ` +
+  `Une exécution refusée n'a occupé aucun runner. Les minutes « comptées sur le forfait » sont celles des dépôts privés sur des runners hébergés, pondérées par système ; c'est une estimation, pas la facture.`;
+</script>
+</body>
+</html>

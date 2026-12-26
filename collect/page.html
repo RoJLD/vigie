@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="Tableau de bord des pull requests ouvertes sur plusieurs dépôts et plusieurs forges. Chaque PR est rangée selon ce qui la retient : un geste attendu, un brouillon, un conflit, une pile, la CI, ou rien. Une bande de synthèse, une grille dépôt par état, puis la liste filtrable. Aussi appelé tour de contrôle, file de fusion, merge board.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: one column; summary strip, then a repo-by-state grid, then the list. Numbers in mono, state carried by colour and label. */
+:root {
+  --bg: #f4f6f8; --panel: #ffffff; --ink: #16212b; --muted: #5d6b78; --line: #d9e0e6; --accent: #0b5cad;
+  --c-hold: #b86e00; --c-draft: #7a8691; --c-conflict: #c0322b; --c-stacked: #6d4bb5; --c-ci_red: #d2562a;
+  --c-ci_run: #2f7fc4; --c-ordered: #128a8a; --c-free: #24893f; --c-branch: #4a5a6a;
+  --v-phantom: #c0322b; --v-none: #b86e00; --v-declared: #6d4bb5; --v-stale: #2f7fc4; --v-verified: #24893f;
+  --s-gesture: #b86e00; --s-overdue: #c0322b; --s-loaded: #2f7fc4; --s-lapsed: #7a8691; --s-current: #24893f;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --c-hold: #f0a63a; --c-draft: #8b98a5; --c-conflict: #f0655d; --c-stacked: #a98bea; --c-ci_red: #f58a5c;
+  --c-ci_run: #62aeee; --c-ordered: #3fc2c2; --c-free: #55c873; --c-branch: #8799aa;
+  --v-phantom: #f0655d; --v-none: #f0a63a; --v-declared: #a98bea; --v-stale: #62aeee; --v-verified: #55c873;
+  --s-gesture: #f0a63a; --s-overdue: #f0655d; --s-loaded: #62aeee; --s-lapsed: #8b98a5; --s-current: #55c873; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --c-hold: #f0a63a; --c-draft: #8b98a5; --c-conflict: #f0655d; --c-stacked: #a98bea; --c-ci_red: #f58a5c;
+  --c-ci_run: #62aeee; --c-ordered: #3fc2c2; --c-free: #55c873; --c-branch: #8799aa;
+  --v-phantom: #f0655d; --v-none: #f0a63a; --v-declared: #a98bea; --v-stale: #62aeee; --v-verified: #55c873;
+  --s-gesture: #f0a63a; --s-overdue: #f0655d; --s-loaded: #62aeee; --s-lapsed: #8b98a5; --s-current: #55c873; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans); padding: 24px 16px 48px; }
+main { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; text-wrap: balance; }
+h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; }
+.meta { color: var(--muted); font-size: 13px; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+.bar { display: flex; height: 26px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.bar button { border: 0; padding: 0; cursor: pointer; min-width: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink);
+  font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+.chip i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.chip[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.chip:focus-visible, .bar button:focus-visible, td button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 5px 6px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { font-weight: 500; color: var(--muted); vertical-align: bottom; }
+th.cat { max-width: 92px; white-space: normal; line-height: 1.2; }
+th.cat i { display: block; height: 3px; border-radius: 2px; margin-bottom: 4px; }
+td:first-child, th:first-child { text-align: left; }
+td button { font: inherit; font-family: var(--mono); border: 0; border-radius: 3px; min-width: 30px; padding: 2px 6px; cursor: pointer; color: #fff; }
+td .zero { color: var(--line); }
+.group { display: flex; flex-direction: column; gap: 6px; }
+.group h3 { font-size: 15px; font-weight: 600; margin: 14px 0 2px; display: flex; gap: 8px; align-items: center; }
+.group h3 i { width: 10px; height: 10px; border-radius: 2px; }
+.row { display: grid; grid-template-columns: 150px 1fr auto; gap: 4px 14px; padding: 8px 10px; border-left: 3px solid var(--line);
+  background: var(--panel); border-radius: 0 4px 4px 0; align-items: baseline; }
+.row .repo { font-family: var(--mono); font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.row a { color: var(--ink); text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
+.row a:hover { color: var(--accent); text-decoration: underline; }
+.row .why { grid-column: 2 / 4; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.row .age { font-family: var(--mono); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.warn { color: var(--c-conflict); }
+.kc { display: inline-block; min-width: 64px; padding: 2px 6px; border-radius: 3px; font-size: 12px; border: 1px solid transparent; }
+.kc.runs { background: var(--v-verified); color: #fff; } .kc.phantom { background: var(--v-phantom); color: #fff; }
+.kc.declared { border-color: var(--v-declared); color: var(--v-declared); } .kc.none { color: var(--line); }
+#covgrid td.why { text-align: left; white-space: normal; color: var(--muted); min-width: 220px; }
+#covgrid a { color: var(--ink); text-decoration: none; } #covgrid a:hover { color: var(--accent); text-decoration: underline; }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); vertical-align: middle; }
+.dot.alert { background: var(--v-phantom); border-color: var(--v-phantom); } .dot.gap { background: var(--v-none); border-color: var(--v-none); }
+.dot.look { border-color: var(--v-declared); } .dot.ok { background: var(--v-verified); border-color: var(--v-verified); }
+.dot.accepted { border-color: var(--v-verified); } .dot.na { border-color: transparent; }
+.oline { border-left: 3px solid var(--line); padding: 3px 0 3px 10px; margin-bottom: 7px; font-size: 13.5px; overflow-wrap: anywhere; }
+.oline b { font-weight: 500; }
+.gestes { display: flex; flex-direction: column; gap: 10px; }
+.geste { display: grid; grid-template-columns: 56px 1fr; gap: 2px 14px; align-items: baseline; border-left: 3px solid var(--c-hold); padding: 4px 0 4px 12px; }
+.geste .n { font: 500 24px/1 var(--mono); color: var(--c-hold); grid-row: 1 / 3; align-self: center; }
+.geste .what { font-weight: 500; }
+.geste .then { color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.geste .then span i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+.spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 22px; vertical-align: middle; }
+.spark b { width: 6px; background: var(--accent); border-radius: 1px; min-height: 1px; opacity: .85; }
+.spark b.z { background: var(--line); }
+td.flow { text-align: right; white-space: nowrap; }
+.convoy { font-size: 13px; color: var(--muted); margin: 8px 0 0; font-weight: 500; }
+.rank { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-right: 6px; }
+@media (max-width: 620px) { .row { grid-template-columns: 1fr auto; } .row .repo { grid-column: 1 / 3; } .row .why { grid-column: 1 / 3; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <section class="panel">
+    <h2>Ce qui retient les PR</h2>
+    <div class="bar" id="bar"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <section class="panel" id="gestes-panel" hidden>
+    <h2>Les gestes attendus, du plus libérateur au moins</h2>
+    <div id="gestes" class="gestes"></div>
+  </section>
+  <section class="panel">
+    <h2>Par dépôt</h2>
+    <div class="scroll"><table id="grid"></table></div>
+  </section>
+  <section class="panel" id="train-panel" hidden>
+    <h2>Le train de release</h2>
+    <div id="train" class="gestes"></div>
+    <p class="meta" id="trainmeta" style="margin:12px 0 0"></p>
+  </section>
+  <section class="panel" id="cov-panel" hidden>
+    <h2>Ce que la CI vérifie vraiment, dépôt par dépôt</h2>
+    <div class="bar" id="covbar"></div>
+    <div class="legend" id="covlegend"></div>
+    <div class="scroll" style="margin-top:14px"><table id="covgrid"></table></div>
+  </section>
+  <section class="panel" id="run-panel" hidden>
+    <h2>La charge de la CI sur 7 jours</h2>
+    <div id="runhead" style="display:flex;flex-wrap:wrap;gap:8px 28px;align-items:flex-end"></div>
+    <div class="scroll" style="margin-top:14px"><table id="rungrid"></table></div>
+    <p class="meta" id="runmeta" style="margin:12px 0 0"></p>
+  </section>
+  <section class="panel" id="ops-panel" hidden>
+    <h2 id="opshead">Fusionné, appliqué, sauvegardé</h2>
+    <div id="ops" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px 28px"></div>
+  </section>
+  <section class="panel" id="sec-panel" hidden>
+    <h2>Les protections en place, dépôt par dépôt</h2>
+    <div class="legend" id="seclegend" style="margin-top:0"></div>
+    <div class="scroll" style="margin-top:14px"><table id="secgrid"></table></div>
+    <h2 style="margin-top:22px">Face à ta matrice de sécurité</h2>
+    <div class="scroll"><table id="matgrid"></table></div>
+    <p class="meta" id="matmeta" style="margin:10px 0 0"></p>
+  </section>
+  <section>
+    <h2 id="listhead">Toutes les PR</h2>
+    <div id="list"></div>
+  </section>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const label = Object.fromEntries(D.cats), color = k => `var(--c-${k})`;
+const state = { cat: null, repo: null };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// a link goes to a web address only: a reading is data from a code host, and its `url` could hold any scheme
+const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
+const short = r => r.split('/').pop();
+const days = d => d < 1 ? Math.max(1, Math.round(d * 24)) + ' h' : Math.round(d) + ' j';
+
+function counts(rows) { const c = {}; for (const r of rows) c[r.cat] = (c[r.cat] || 0) + 1; return c; }
+
+function render() {
+  const rows = D.rows, c = counts(rows), total = rows.length;
+  document.getElementById('title').textContent = D.title;
+  const when = new Date(D.at.replace('Z', ':00Z'));
+  document.getElementById('meta').innerHTML = `<span class="num">${total}</span> ouvertes · relevé du ${when.toLocaleString('fr-FR', {dateStyle: 'medium', timeStyle: 'short'})} · ` +
+    D.sources.map(s => s.error ? `<span class="warn">${esc(s.name)} : ${esc(s.error)}</span>` : `${esc(s.name)} <span class="num">${s.count}</span>`).join(' · ');
+  document.getElementById('bar').innerHTML = D.cats.filter(([k]) => c[k]).map(([k, l]) =>
+    `<button data-cat="${k}" style="flex:${c[k]};background:${color(k)}" title="${esc(l)} : ${c[k]}" aria-label="${esc(l)} : ${c[k]}"></button>`).join('');
+  document.getElementById('legend').innerHTML = D.cats.filter(([k]) => c[k]).map(([k, l]) =>
+    `<button class="chip" data-cat="${k}" aria-pressed="${state.cat === k}"><i style="background:${color(k)}"></i>${esc(l)} <span class="num">${c[k]}</span></button>`).join('');
+
+  const holds = {};
+  for (const r of rows) if (r.cat === 'hold') (holds[r.why] ||= []).push(r);
+  const gp = document.getElementById('gestes-panel'); gp.hidden = !Object.keys(holds).length;
+  document.getElementById('gestes').innerHTML = Object.entries(holds).sort((a, b) => b[1].length - a[1].length).map(([why, rs]) => {
+    const t = {}; for (const r of rs) t[r.then] = (t[r.then] || 0) + 1;
+    return `<div class="geste"><span class="n">${rs.length}</span><span class="what">${esc(why)}</span><span class="then">Ensuite : ` +
+      D.cats.filter(([k]) => t[k]).map(([k, l]) => `<span><i style="background:${color(k)}"></i>${t[k]} ${esc(l.toLowerCase())}</span>`).join('') + '</span></div>';
+  }).join('');
+  const flow = D.flow || {}, fmax = Math.max(1, ...Object.values(flow).flat());
+  const spark = r => { const v = flow[r]; if (!v) return '<span class="zero">·</span>';
+    return `<span class="spark" title="fusions par jour sur 7 jours : ${v.join(', ')}">` + v.map(x => `<b class="${x ? '' : 'z'}" style="height:${Math.max(1, Math.round(21 * Math.sqrt(x / fmax)))}px"></b>`).join('') +
+      `</span> <span class="num">${v.reduce((a, b) => a + b, 0)}</span>`; };
+
+  const repos = [...new Set(rows.map(r => r.repo))].map(r => [r, rows.filter(x => x.repo === r)]).sort((a, b) => b[1].length - a[1].length);
+  const cats = D.cats.filter(([k]) => c[k]);
+  document.getElementById('grid').innerHTML = '<tr><th>Dépôt</th>' + cats.map(([k, l]) => `<th class="cat"><i style="background:${color(k)}"></i>${esc(l)}</th>`).join('') + '<th>Ouvertes</th><th style="text-align:right">Fusions, 7 jours</th></tr>' +
+    repos.map(([r, rs]) => { const rc = counts(rs); return `<tr><td><button data-repo="${esc(r)}" style="background:transparent;color:var(--ink);font-family:var(--sans);text-align:left;${state.repo === r ? 'font-weight:600;text-decoration:underline' : ''}">${esc(short(r))}</button></td>` +
+      cats.map(([k]) => rc[k] ? `<td><button data-repo="${esc(r)}" data-cat="${k}" style="background:${color(k)}">${rc[k]}</button></td>` : '<td><span class="zero">·</span></td>').join('') +
+      `<td class="num">${rs.length}</td><td class="flow">${spark(r)}</td></tr>`; }).join('');
+
+  const T = D.train;
+  document.getElementById('train-panel').hidden = !T;
+  if (T) {
+    const sl = Object.fromEntries(T.states);
+    document.getElementById('train').innerHTML = T.wagons.map(w =>
+      `<div class="geste" style="border-left-color:var(--s-${w.state});grid-template-columns:150px 1fr"><span class="repo" style="font-family:var(--mono);font-size:12.5px;grid-row:1/3;align-self:center">${w.url ? `<a href="${href(w.url)}" style="color:var(--ink);text-decoration:none">${esc(short(w.repo))}</a>` : esc(short(w.repo))}<br><span style="color:var(--muted)">${esc(w.tag || '')}</span></span>` +
+      `<span class="what" style="color:var(--s-${w.state})">${esc(sl[w.state] || w.state)}</span><span class="then">${esc(w.why)}</span></div>`).join('');
+    document.getElementById('trainmeta').innerHTML = T.pins.map(p => `Épingle « ${esc(p.name)} » : ${esc(p.pinned || '?')}, dernier tag ${esc(p.latest || '?')}` + (p.behind ? `, <span class="warn">${p.behind} version(s) de retard</span>` : p.state === 'unread' ? ', non lue' : ', à jour')).join(' · ') +
+      ` · <span class="num">${T.untagged}</span> dépôts ne posent aucun tag de version`;
+  }
+
+  const R = D.runners;
+  document.getElementById('run-panel').hidden = !R;
+  if (R) {
+    const mn = m => m >= 90 ? (m / 60).toFixed(1).replace('.', ',') + ' h' : Math.round(m) + ' min';
+    const big = (v, l) => `<div><div class="num" style="font-size:24px;font-weight:500;line-height:1.1">${v}</div><div class="meta">${l}</div></div>`;
+    const pm = Math.max(1, ...R.total.per_day);
+    document.getElementById('runhead').innerHTML = big(mn(R.total.minutes), 'de calcul') + big(R.total.jobs, 'jobs') +
+      big(Math.round(R.total.wait_p90) + ' s', 'd\'attente pour 1 job sur 10') + big(R.refused, 'passes refusées par l’hébergeur') +
+      `<div><span class="spark" style="height:34px;gap:3px">` + R.total.per_day.map((x, i) => `<b class="${x ? '' : 'z'}" style="width:14px;height:${Math.max(1, Math.round(33 * x / pm))}px" title="${esc(R.days[i])} : ${mn(x)}"></b>`).join('') +
+      `</span><div class="meta">minutes par jour, du ${esc(R.days[0].slice(5))} au ${esc(R.days[R.days.length - 1].slice(5))}</div></div>`;
+    document.getElementById('rungrid').innerHTML = '<tr><th>Les jobs les plus lourds</th><th>Machines</th><th>Passes</th><th>Médiane</th><th style="text-align:right">Total</th></tr>' +
+      R.heaviest.map(h => `<tr><td>${esc(short(h.repo))} · ${esc(h.job)}</td><td>${esc(h.pool)}</td><td class="num">${h.runs}</td><td class="num">${mn(h.median)}</td><td class="num" style="text-align:right">${mn(h.minutes)}</td></tr>`).join('');
+    document.getElementById('runmeta').innerHTML = 'Par dépôt : ' + R.repos.filter(r => r.minutes >= 1).map(r => `${esc(short(r.repo))} <span class="num">${mn(r.minutes)}</span>`).join(' · ') +
+      (R.unread.length ? '<br>Ce que ce relevé ne voit pas : ' + R.unread.map(u => `${esc(u.name)} (${esc(u.note)})`).join(' ; ') : '');
+  }
+
+  const O = D.ops;
+  document.getElementById('ops-panel').hidden = !O;
+  if (O) {
+    const oc = {gap: '--v-phantom', late: '--v-none', unknown: '--c-draft', ok: '--v-verified'}, ol = Object.fromEntries(O.states);
+    document.getElementById('opshead').textContent = 'Fusionné, appliqué, sauvegardé' + (O.machine ? ' : vu depuis ' + O.machine : '');
+    document.getElementById('ops').innerHTML = O.areas.map(([a, l]) => {
+      const cn = O.counts[a] || {}, lines = O.lines.filter(x => x.area === a && x.state !== 'ok');
+      const body = a === 'alerts'
+        ? lines.map(x => `<div class="oline" style="border-left-color:var(${oc[x.state]})"><b>${esc(x.name)}</b><br><span class="meta">${esc(x.why)}</span></div>`).join('') + O.alerts.map(x => `<div class="oline" style="border-left-color:var(${x.level === 'error' || x.level === 'critical' ? '--v-phantom' : '--v-none'})"><b>${esc(x.project || '')}</b> ${esc(x.subject || '')}<br><span class="meta">${esc(x.level || '')}, depuis ${days(x.since_days || 0)}</span></div>`).join('')
+        : lines.map(x => `<div class="oline" style="border-left-color:var(${oc[x.state]})"><b>${esc(x.name)}</b><br><span class="meta">${esc(x.why)}</span></div>`).join('');
+      return `<div><div style="font-weight:600;margin-bottom:4px">${esc(l)}</div><div class="meta" style="margin-bottom:8px">` +
+        O.states.filter(([k]) => cn[k]).map(([k, sl]) => `<span style="color:var(${oc[k]})">${cn[k]} ${esc(sl.toLowerCase())}</span>`).join(' · ') + `</div>${body}</div>`;
+    }).join('') + ((O.nodes || []).length ? `<div><div style="font-weight:600;margin-bottom:8px">Nœuds du cluster${O.cluster ? ' ' + esc(O.cluster) : ''}, à l'instant</div><table style="font-size:13px"><tr><th>Nœud</th><th>État</th><th>Processeur</th><th>Mémoire</th></tr>` +
+      O.nodes.map(x => `<tr><td>${esc(x.name)}</td><td style="color:var(${x.ready ? (x.schedulable === false ? '--v-none' : '--v-verified') : '--v-phantom'})">${x.ready ? (x.schedulable === false ? 'prêt, fermé aux pods' : 'prêt') : 'pas prêt'}</td><td class="num">${x.cpu_pct == null ? '·' : x.cpu_pct + ' %'}</td><td class="num">${x.mem_pct == null ? '·' : x.mem_pct + ' %'}</td></tr>`).join('') + '</table></div>' : '');
+  }
+
+  const S = D.security;
+  document.getElementById('sec-panel').hidden = !S;
+  if (S) {
+    const miss = {}; for (const r of S.repos) for (const [c, v] of Object.entries(r.cells)) if (v.state === 'gap' || v.state === 'alert') miss[c] = (miss[c] || 0) + 1;
+    const open = S.repos.reduce((a, r) => a + r.alerts, 0);
+    document.getElementById('seclegend').innerHTML = `<span class="chip" style="cursor:default"><span class="dot alert"></span>ouvert <span class="num">${open}</span></span>` +
+      `<span class="chip" style="cursor:default"><span class="dot gap"></span>manque</span><span class="chip" style="cursor:default"><span class="dot look"></span>à regarder</span>` +
+      `<span class="chip" style="cursor:default"><span class="dot ok"></span>en place</span><span class="chip" style="cursor:default"><span class="dot"></span>inconnu</span>`;
+    document.getElementById('secgrid').innerHTML = '<tr><th>Dépôt</th>' + S.checks.map(([k, l]) => `<th class="cat">${esc(l)}<br><span class="num">${miss[k] || 0}</span> sans</th>`).join('') + '<th>Manques</th></tr>' +
+      S.repos.map(r => `<tr><td><a href="${href(r.url)}" style="color:var(--ink);text-decoration:none">${esc(short(r.repo))}</a></td>` +
+        S.checks.map(([k]) => { const v = r.cells[k] || {state: 'na', why: ''}; return `<td><span class="dot ${esc(v.state)}" title="${esc(v.why)}" aria-label="${esc(v.state + ' : ' + v.why)}"></span></td>`; }).join('') +
+        `<td class="num">${r.gaps}</td></tr>`).join('');
+    const rd = {optimistic: ['La matrice dit mieux que la mesure', '--v-phantom'], pessimistic: ['La mesure dit mieux que la matrice', '--v-stale'],
+      now_measured: ['Mesuré pour la première fois', '--v-declared'], undeclared: ['Absent de la matrice', '--v-none'], unread: ['Rien de mesuré', '--v-none'], agrees: ['D\'accord', '--v-verified']};
+    const dl = {present: 'en place', partial: 'partiel', absent: 'absent', unknown: 'inconnu'};
+    const M = S.matrix || [];
+    document.getElementById('matgrid').innerHTML = M.length ? '<tr><th>Contrôle</th><th>La matrice dit</th><th>Mesuré dans les dépôts</th><th style="text-align:left">Lecture</th></tr>' +
+      M.map(m => { const [l, c] = rd[m.reading] || [m.reading, '--muted']; const me = m.measured || {};
+        return `<tr><td style="white-space:normal;min-width:260px;text-align:left"><span class="num" style="color:var(--muted)">${esc(m.control)}</span><br>${esc(m.text)}</td><td>${esc(dl[m.declared] || m.declared || '·')}</td>` +
+          `<td class="num">${me.present || 0} en place · ${me.absent || 0} absent · ${me.unknown || 0} inconnu</td><td style="text-align:left;color:var(${c});white-space:normal">${esc(l)}</td></tr>`; }).join('') : '';
+    document.getElementById('matmeta').textContent = S.matrix_error ? 'Comparaison non faite : ' + S.matrix_error : M.length ? '' : 'Comparaison non faite : aucune matrice configurée.';
+  }
+
+  const C = D.coverage;
+  document.getElementById('cov-panel').hidden = !C;
+  if (C) {
+    const vc = {}; for (const r of C.repos) vc[r.verdict] = (vc[r.verdict] || 0) + 1;
+    const vs = C.verdicts.filter(([k]) => vc[k]);
+    document.getElementById('covbar').innerHTML = vs.map(([k, l]) => `<span style="flex:${vc[k]};background:var(--v-${k})" title="${esc(l)} : ${vc[k]}"></span>`).join('');
+    document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i style="background:var(--v-${k})"></i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
+    const word = {runs: 'tourne', phantom: 'fantôme', declared: 'déclarée', none: '·'};
+    document.getElementById('covgrid').innerHTML = '<tr><th>Dépôt</th>' + C.kinds.map(([, l]) => `<th>${esc(l)}</th>`).join('') + '<th style="text-align:left">Pourquoi</th></tr>' +
+      C.repos.map(r => `<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;background:var(--v-${r.verdict})"></i><a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
+        C.kinds.map(([k]) => `<td><span class="kc ${esc(r.kinds[k])}">${word[r.kinds[k]] || esc(r.kinds[k])}</span></td>`).join('') + `<td class="why">${esc(r.why)}</td></tr>`).join('');
+  }
+
+  const shown = rows.filter(r => (!state.cat || r.cat === state.cat) && (!state.repo || r.repo === state.repo));
+  document.getElementById('listhead').innerHTML = (state.cat || state.repo)
+    ? `${shown.length} PR · ${[state.cat && label[state.cat], state.repo && short(state.repo)].filter(Boolean).map(esc).join(' · ')} <button class="chip" data-clear="1" style="margin-left:8px;text-transform:none;letter-spacing:0">Tout afficher</button>`
+    : 'Toutes les PR';
+  document.getElementById('list').innerHTML = D.cats.map(([k, l]) => {
+    const conv = k === 'ordered';
+    const rs = shown.filter(r => r.cat === k).sort((a, b) => conv ? (b.convoy_size - a.convoy_size || a.convoy - b.convoy || a.rank - b.rank)
+      : (a.why.localeCompare(b.why) || a.repo.localeCompare(b.repo) || b.age - a.age));
+    if (!rs.length) return '';
+    let last = null;
+    return `<div class="group"><h3><i style="background:${color(k)}"></i>${esc(l)} <span class="num meta">${rs.length}</span></h3>` + rs.map(r =>
+      (conv && r.convoy !== last ? (last = r.convoy, `<p class="convoy">${r.convoy_size > 1 ? `Convoi de ${r.convoy_size} dans ${esc(short(r.repo))}, à fusionner dans cet ordre` : `Seule prête dans ${esc(short(r.repo))}, les PR qu'elle croise sont retenues ailleurs`}</p>`) : '') +
+      `<div class="row" style="border-left-color:${color(k)}"><span class="repo">${conv && r.convoy_size > 1 ? `<span class="rank">${r.rank}.</span>` : ''}${esc(short(r.repo))}${r.number ? ' #' + esc(r.number) : ''}</span>` +
+      (r.url ? `<a href="${href(r.url)}">${esc(r.title)}</a>` : `<span>${esc(r.title)}</span>`) +
+      `<span class="age" title="ouverte depuis ${days(r.age)}, dernière activité il y a ${days(r.idle)}">${days(r.age)}</span><span class="why">${esc(r.why)}</span></div>`).join('') + '</div>';
+  }).join('');
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.clear) { state.cat = state.repo = null; }
+  else if (b.dataset.repo !== undefined || b.dataset.cat !== undefined) {
+    const cat = b.dataset.cat || null, repo = b.dataset.repo || null;
+    if (cat && repo) { state.cat = cat; state.repo = repo; }
+    else if (cat) state.cat = state.cat === cat ? null : cat;
+    else state.repo = state.repo === repo ? null : repo;
+  } else return;
+  render();
+});
+render();
+</script>
+</body>
+</html>

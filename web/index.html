@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigie</title>
+<meta name="theme-color" content="#2f5d8a">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<script src="/ui/look.js" data-look="vigie"></script>
+<link rel="stylesheet" href="/ui/tokens.css">
+<link rel="stylesheet" href="/ui/base.css">
+<link rel="stylesheet" href="/ui/motion.css">
+<link rel="stylesheet" href="/look.css">
+<link rel="stylesheet" href="/vigie.css">
+</head>
+<body>
+<div class="shell"><div class="sidecol"><nav class="side" id="nav" aria-label="Vues"></nav></div><main>
+  <div class="head">
+    <h1><span id="viewtitle"></span></h1><span id="title" hidden></span>
+    <div class="meta" id="meta"></div>
+  </div>
+  <section class="panel" id="empty" hidden>
+    <h2>Aucun relevé pour l'instant</h2>
+    <p id="emptywhy"></p>
+  </section>
+
+  <section data-v="aujourd-hui">
+    <div class="cards" id="home"></div>
+  </section>
+  <section data-v="flux">
+    <div class="panel" style="margin-bottom:20px">
+      <h2>Du code écrit au code qui tourne</h2>
+      <div class="pipe" id="pipe"></div>
+      <p class="meta" id="pipenote" style="margin:12px 0 0"></p>
+    </div>
+    <div class="panel">
+      <h2>Où en est chaque dépôt</h2>
+      <input id="fluxfilter" type="search" placeholder="Filtrer les dépôts" aria-label="Filtrer les dépôts">
+      <div class="scroll" style="margin-top:12px"><table id="fluxgrid"></table></div>
+      <p class="meta" id="fluxmore" style="margin:10px 0 0"></p>
+    </div>
+  </section>
+
+  <section data-v="pr" class="panel">
+    <h2>Ce qui retient les PR</h2>
+    <div class="bar" id="bar"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <section data-v="pr" class="panel" id="gestes-panel" hidden>
+    <h2>Les gestes attendus, du plus libérateur au moins</h2>
+    <div id="gestes" class="gestes"></div>
+  </section>
+  <section data-v="pr" class="panel">
+    <h2>Par dépôt</h2>
+    <div class="scroll"><table id="grid"></table></div>
+  </section>
+  <section data-v="releases" class="panel" id="train-panel" hidden>
+    <h2>Le train de release</h2>
+    <div id="train" class="gestes"></div>
+    <p class="meta" id="trainmeta" style="margin:12px 0 0"></p>
+  </section>
+  <section data-v="ci" class="panel" id="cov-panel" hidden>
+    <h2>Ce que la CI vérifie vraiment, dépôt par dépôt</h2>
+    <div class="bar" id="covbar"></div>
+    <div class="legend" id="covlegend"></div>
+    <div class="scroll" style="margin-top:14px"><table id="covgrid"></table></div>
+  </section>
+  <section data-v="ci" class="panel" id="run-panel" hidden>
+    <h2>La charge de la CI sur 7 jours</h2>
+    <div id="runhead" style="display:flex;flex-wrap:wrap;gap:8px 28px;align-items:flex-end"></div>
+    <div class="scroll" style="margin-top:14px"><table id="rungrid"></table></div>
+    <p class="meta" id="runmeta" style="margin:12px 0 0"></p>
+  </section>
+  <section data-v="exploitation" class="panel" id="ops-panel" hidden>
+    <h2 id="opshead">Fusionné, appliqué, sauvegardé</h2>
+    <div id="ops" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px 28px"></div>
+  </section>
+  <section data-v="securite" class="panel" id="sec-panel" hidden>
+    <h2>Les protections en place, dépôt par dépôt</h2>
+    <div class="legend" id="seclegend" style="margin-top:0"></div>
+    <div class="scroll" style="margin-top:14px"><table id="secgrid"></table></div>
+    <h2 style="margin-top:22px">Face à ta matrice de sécurité</h2>
+    <div class="scroll"><table id="matgrid"></table></div>
+    <p class="meta" id="matmeta" style="margin:10px 0 0"></p>
+  </section>
+  <section data-v="pr">
+    <h2 id="listhead">Toutes les PR</h2>
+    <div id="list"></div>
+  </section>
+
+  <section data-v="reglages" class="panel">
+    <h2>Apparence</h2>
+    <div id="look" aria-label="Apparence"></div>
+  </section>
+  <section data-v="reglages" class="panel">
+    <h2>Être prévenu</h2>
+    <p id="push" hidden>Notifications : <span id="push-state" role="status">…</span> <button id="push-on" type="button" hidden>Activer</button> <button id="push-off" type="button" hidden>Désactiver</button> <button id="push-test" type="button" hidden>Tester</button></p>
+    <section id="alerts" aria-label="Être prévenu·e autrement" hidden></section>
+    <p class="meta">Vigie ne prévient encore de rien : elle montre les relevés.</p>
+  </section>
+  <section data-v="reglages" class="panel">
+    <h2>D'où viennent les relevés</h2>
+    <p id="where" class="meta"></p>
+    <p data-dev-only class="meta">Mode dev : l'API est sous <code>/api/</code>, la page dans <code>web/</code>.</p>
+  </section>
+</main></div>
+<script src="/ui/hubui.js"></script>
+<script src="/ui/hubui-forms.js"></script>
+<script src="/ui/motion.js"></script>
+<script src="/ui/status.js"></script>
+<script type="module" src="/app.js"></script>
+<script src="/devkit/devkit.js" data-app="vigie" data-version="0.1.0"></script>
+</body>
+</html>

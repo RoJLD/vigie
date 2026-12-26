@@ -1,0 +1,10 @@
+{
+  "kit_version": "0.59.0",
+  "kit_commit": "59a0f9c9d4f701bbac6226187bf40aeaf35e9a9a",
+  "app": "vigie",
+  "files": "installed",
+  "template": "web",
+  "bucket": "data/bucket",
+  "pieces": ["install", "claude", "bucket", "devkit", "runtime", "ui", "bus", "web", "launch", "pwa", "push", "alerts", "alone"],
+  "alone": { "port": 8940, "name": "Vigie", "store": "data/app.db" }
+}

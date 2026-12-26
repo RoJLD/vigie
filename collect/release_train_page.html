@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="Train de release, dépôt par dépôt. Pour chaque dépôt qui pose des tags de version, la page dit quel est le dernier tag, s'il est signé, combien de commits attendent la prochaine release et depuis quand, et si un tag ou une signature est attendu. Une bande de synthèse filtrable, un tableau des dépôts, puis les épinglages en retard. Aussi appelé release train, état des versions.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: one column; state strip, then one table, a row per repository (last tag, what waits, since when), then the pins. Same tokens as the tower's page. */
+:root {
+  --bg: #f4f6f8; --panel: #ffffff; --ink: #16212b; --muted: #5d6b78; --line: #d9e0e6; --accent: #0b5cad;
+  --s-gesture: #b86e00; --s-overdue: #c0322b; --s-loaded: #2f7fc4; --s-lapsed: #7a8691; --s-current: #24893f;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; --mono: "IBM Plex Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --s-gesture: #f0a63a; --s-overdue: #f0655d; --s-loaded: #62aeee; --s-lapsed: #8b98a5; --s-current: #55c873; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0f161c; --panel: #17212a; --ink: #e4ebf1; --muted: #93a2b0; --line: #2a3742; --accent: #6db3f2;
+  --s-gesture: #f0a63a; --s-overdue: #f0655d; --s-loaded: #62aeee; --s-lapsed: #8b98a5; --s-current: #55c873; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--sans); padding: 24px 16px 48px; }
+main { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; text-wrap: balance; }
+h2 { font-size: 13px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px; }
+.head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; justify-content: space-between; }
+.meta { color: var(--muted); font-size: 13px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; }
+.bar { display: flex; height: 26px; border-radius: 4px; overflow: hidden; gap: 2px; }
+.bar button { border: 0; padding: 0; cursor: pointer; min-width: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: transparent; color: var(--ink);
+  font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 999px; cursor: pointer; }
+.chip i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+.chip b { font-family: var(--mono); font-weight: 500; }
+.chip[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 500; color: var(--muted); white-space: nowrap; }
+td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.repo { border-left: 3px solid var(--line); min-width: 220px; }
+td.repo a { color: var(--ink); font-family: var(--mono); font-size: 12.5px; text-decoration: none; font-weight: 500; overflow-wrap: anywhere; }
+td.repo a:hover { color: var(--accent); text-decoration: underline; }
+.state { display: flex; align-items: center; gap: 7px; font-size: 12.5px; margin-top: 3px; font-weight: 500; }
+.state i { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.why { color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; max-width: 62ch; }
+.mono { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; }
+.sub { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tag { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; margin-left: 6px; white-space: nowrap; }
+.load { display: inline-block; height: 8px; border-radius: 2px; background: var(--s-loaded); vertical-align: middle; margin-right: 8px; min-width: 2px; }
+.late { color: var(--s-overdue); font-weight: 500; }
+.note { color: var(--muted); font-size: 13px; margin: 0; }
+.note .warn { color: var(--s-overdue); }
+</style>
+</head>
+<body>
+<main>
+  <div class="head">
+    <h1 id="title"></h1>
+    <div class="meta" id="meta"></div>
+  </div>
+  <section class="panel">
+    <h2>Où en est chaque dépôt qui pose des tags</h2>
+    <div class="bar" id="bar"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <section class="panel">
+    <h2 id="gridhead">Par dépôt</h2>
+    <div class="scroll"><table id="grid"></table></div>
+  </section>
+  <section class="panel" id="pins-panel" hidden>
+    <h2>Épinglages : qui suit quelle version</h2>
+    <div class="scroll"><table id="pins"></table></div>
+  </section>
+  <section class="panel">
+    <h2>Comment lire</h2>
+    <p class="note" id="how"></p>
+    <p class="note" id="sources" style="margin-top:8px"></p>
+  </section>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById("data").textContent);
+const el = (t, a = {}, ...kids) => { const e = document.createElement(t);
+  for (const [k, v] of Object.entries(a)) { if (k === "text") e.textContent = v; else if (k === "on") e.addEventListener("click", v); else e.setAttribute(k, v); }
+  e.append(...kids.filter(k => k != null)); return e; };
+const fr = n => String(n).replace(".", ",");
+const days = n => n == null ? "" : n < 1 ? "aujourd'hui" : `il y a ${fr(n)} j`;
+const color = k => `var(--s-${k})`;
+const SIGN = { verified: "signé, vérifié par l’hébergeur", signed: "signé, clé inconnue de l’hébergeur", unsigned: "annoté, non signé", light: "tag léger, sans signature", unknown: "signature non lue", "": "" };
+let filter = null;
+
+document.getElementById("title").textContent = D.title;
+document.getElementById("meta").textContent = `${D.wagons.length} dépôts dans le train · ${D.untagged} actifs sans tag de version · relevé du ${D.at.slice(0, 16).replace("T", " à ")} UTC`;
+
+function strip() {
+  const bar = document.getElementById("bar"), legend = document.getElementById("legend");
+  bar.replaceChildren(); legend.replaceChildren();
+  for (const [key, label] of D.states) {
+    const n = D.wagons.filter(w => w.state === key).length;
+    if (!n) continue;
+    const toggle = () => { filter = filter === key ? null : key; strip(); grid(); };
+    bar.append(el("button", { style: `flex:${n};background:${color(key)}`, title: `${label} : ${n}`, "aria-label": `${label} : ${n}`, on: toggle }));
+    legend.append(el("button", { class: "chip", "aria-pressed": String(filter === key), on: toggle },
+      el("i", { style: `background:${color(key)}` }), el("b", { text: n }), el("span", { text: label })));
+  }
+}
+
+function grid() {
+  const rows = D.wagons.filter(w => !filter || w.state === filter), labels = Object.fromEntries(D.states);
+  document.getElementById("gridhead").textContent = filter ? `${rows.length} dépôt(s) : ${labels[filter]}` : "Par dépôt";
+  const max = Math.max(1, ...D.wagons.filter(w => w.state !== 'lapsed').map(w => w.ahead || 0));
+  const t = document.getElementById("grid");
+  t.replaceChildren(el("tr", {}, el("th", { text: "Dépôt" }), el("th", { text: "Dernier tag" }), el("th", { class: "n", text: "En attente" }), el("th", { class: "n", text: "Depuis" })));
+  for (const w of rows) {
+    const name = w.url ? el("a", { href: /^https?:\/\//i.test(w.url) ? w.url : "#", target: "_blank", rel: "noopener", text: w.repo }) : el("a", { text: w.repo });
+    t.append(el("tr", {},
+      el("td", { class: "repo", style: `border-left-color:${color(w.state)}` }, name,
+        w.private === false ? el("span", { class: "tag", text: "public" }) : null,
+        el("div", { class: "state" }, el("i", { style: `background:${color(w.state)}` }), el("span", { text: labels[w.state] })),
+        el("div", { class: "why", text: w.why })),
+      el("td", {}, el("div", { class: "mono", text: w.tag || "aucun" }), el("div", { class: "sub", text: [w.tag ? days(w.tag_age) : "", SIGN[w.signature]].filter(Boolean).join(" · ") })),
+      el("td", { class: "n" }, w.ahead && w.state !== "lapsed" ? el("span", { class: "load", style: `width:${Math.min(70, Math.round(70 * w.ahead / max))}px` }) : null, el("span", { text: w.ahead == null ? "" : w.ahead ? `${w.ahead} commit(s)` : "rien" })),
+      el("td", { class: "n", text: w.since == null ? "" : `${fr(w.since)} j` })));
+  }
+}
+
+if (D.pins.length) {
+  document.getElementById("pins-panel").hidden = false;
+  const t = document.getElementById("pins");
+  t.append(el("tr", {}, el("th", { text: "Qui épingle" }), el("th", { text: "Quoi" }), el("th", { text: "Épinglé" }), el("th", { text: "Dernier tag" }), el("th", { text: "État" })));
+  for (const p of D.pins) t.append(el("tr", {}, el("td", { class: "mono", text: p.repo }), el("td", { class: "mono", text: p.of }),
+    el("td", { class: "mono", text: p.pinned || "non lu" }), el("td", { class: "mono", text: p.latest || "aucun" }),
+    el("td", { class: p.state === "late" ? "late" : "", text: p.state === "late" ? `${p.behind} version(s) de retard` : p.state === "current" ? "à jour" : `épinglage non lu dans ${p.file}` })));
+}
+
+document.getElementById("how").textContent =
+  `Un dépôt est dans le train s'il porte un tag de version, ou si une retenue de la tour attend un tag qui n'existe pas encore. ` +
+  `« En attente » compte les commits de la branche par défaut que le dernier tag ne contient pas ; « depuis » est l'âge du plus ancien. ` +
+  `« Ne pose plus de tags » : le dernier tag a plus de ${D.settings.lapsed_days} jours et aucun rythme n'est déclaré, donc ses commits n'attendent sans doute aucune release. « Signé, clé inconnue de l’hébergeur » : le tag porte une signature, mais l’hébergeur ne connaît pas la clé comme clé de signature, ce qui ne dit rien de sa validité.`;
+document.getElementById("sources").replaceChildren(...D.sources.flatMap(s => [el("span", { text: `${s.name} : ${s.count} dépôt(s)` }), s.error ? el("span", { class: "warn", text: ` (${s.error})` }) : null, el("span", { text: " · " })]).filter(Boolean).slice(0, -1));
+strip(); grid();
+</script>
+</body>
+</html>

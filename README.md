@@ -1,0 +1,92 @@
+# Vigie
+
+The control tower of every project at once: what holds each pull request, what waits for a release, what the CI
+really checks, what is merged but not applied, what is backed up. Made for one person with many repositories.
+
+It reads; it never writes to a code host. Collectors write readings as JSON files; Vigie draws them.
+
+```
+collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readings)  ->  the page
+```
+
+## The views
+
+| View | Question it answers |
+|---|---|
+| Aujourd'hui | What waits for me, what can go now, what is wrong |
+| Flux | From written code to running code, stage by stage, then repo by repo (sorted, filtered: made for many repos) |
+| Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
+| Releases | The release train: who waits for a tag, who is late, the pins |
+| CI | What the CI really checks per repo, and its load over 7 days |
+| Sécurité | The protections in place per repo, against the owner's security matrix |
+| Exploitation | Merged but applied here? Backups, the cluster, the open alerts |
+| Réglages | The look, the notifications, where the readings come from |
+
+## Two ways to use it
+
+**The collectors alone**, with Python 3.12 and nothing else to install: they write the readings and one standalone
+page per reading (`data/readings/index.html` for the pull requests). See « The collectors » below.
+
+**The app**, with its views, its look and its installation on a computer. Its page and server are built on a kit
+that is not published: this repository holds the app's own code (`src/`, `web/`, `collect/`) and names the kit it
+takes (`kit.json`), never the kit's files (`.gitignore`'s block). So today the app installs only where that kit can be
+reached:
+
+```powershell
+node setup.mjs --kit <the kit's folder or git address>            # the plan
+node setup.mjs --kit <the kit's folder or git address> --apply    # lays the kit out of git, installs, builds
+node tools/app.mjs open                                           # http://127.0.0.1:8940/
+pnpm test; pnpm typecheck; pnpm lint
+```
+
+## Where the readings come from
+
+Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json` and `ops.json`
+in one folder, the first of:
+
+1. the environment variable `VIGIE_READINGS`;
+2. `readings` in `data/vigie.json` (this machine's setting; `data/` is out of git);
+3. `data/readings` in this folder.
+
+A reading that is missing is said in the page (Réglages), never guessed.
+
+## The collectors
+
+They are in `collect/`: Python, standard library only, the `gh` CLI for GitHub, `kubectl` (read only) when a cluster
+is named. They read the code hosts and this machine; they write nothing outside the readings folder.
+
+```powershell
+Copy-Item collect\config.example.json data\collect.json   # once, then fill it in: your code hosts, your holds
+python collect/run_all.py                                 # everything, a few minutes
+python collect/run_all.py --fast                          # without the two slow ones (CI load, security)
+python -m unittest discover -s collect -p "test_*.py"     # their rules, no network
+```
+
+`data/collect.json` is this machine's setting and holds everything personal; nothing personal is in the code. Its keys
+are described in `docs/collect/` (one file per collector) and, for the pull requests, below:
+
+| Key | What |
+|---|---|
+| `sources[]` `type: github` | `owners` (users or organisations), optional `host`. Uses the `gh` CLI's own sign-in. |
+| `type: forgejo` | `url`, `repos` (`owner/name`), `token_env`: the NAME of the environment variable holding a read token. Works for Gitea too. |
+| `type: gitlab` | `url`, `token_env`, `scope` (`created_by_me`, `assigned_to_me`, `all`). |
+| `type: git` | `checkouts[]` `{path, name, remote, github}`, `max_age_days`, `ignore_branches` (globs). Never fetches. |
+| `holds[]` | `{match, who, reason, until_tag}`: a gesture someone owes. With `until_tag`, the hold lifts once that tag exists on the code host the pull request comes from; a host that does not answer keeps the hold. |
+| `ci_unusable[]` | `{match, reason}`: repos whose CI result means nothing today. |
+| `shared_files[]` | globs of files every pull request writes: they do not make two pull requests overlap. |
+
+`collect/release_impact.py` answers one more question from the command line: which contracts of a provider a release
+changes, and which consumers call them.
+
+Not done yet: the Forgejo and GitLab adapters are written from their API documentation and have not run against a
+live server; nothing runs the collection on a schedule.
+
+## What never enters this repo
+
+- A real reading: they name private repositories and where each is least protected. Tests use made-up ones.
+- A token: collectors read them from environment variables the owner sets.
+- A backlog, a journal or a decision log: this repository holds the code only. Whoever runs Vigie keeps their
+  settings and readings in `data/`, which git ignores, and tracks their work wherever they track the rest.
+
+The server sends the readings with `Cache-Control: no-store`, and cut down (`src/readings.ts`): no sensitive path, no
+raw alert message. The page keeps none of them on the device: with its server off it says so and shows nothing old.
