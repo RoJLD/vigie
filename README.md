@@ -23,6 +23,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 | CI | What the CI really checks per repo, and its load over 7 days |
 | Sécurité | The protections in place per repo, against the owner's security matrix |
 | Exploitation | Merged but applied here? Backups, the cluster, the open alerts |
+| Machine | How loaded this computer is, which test runs work, look stuck or have lost their starter, what weighs the most |
 | Inventaire | What is supposed to run and where, whether it does, the units reached from outside first |
 | Réglages | The look, the notifications, where the readings come from |
 
@@ -46,7 +47,7 @@ pnpm test; pnpm typecheck; pnpm lint
 ## Where the readings come from
 
 Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json`, `ops.json`,
-`sessions.json`, `dependencies.json`, `engine.json` and `inventory.json` in one folder, the first of:
+`sessions.json`, `dependencies.json`, `engine.json`, `inventory.json` and `machine.json` in one folder, the first of:
 
 1. the environment variable `VIGIE_READINGS`;
 2. `readings` in `data/vigie.json` (this machine's setting; `data/` is out of git);

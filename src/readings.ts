@@ -19,7 +19,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -171,6 +171,26 @@ function inventory(v: Json | null): Json | null {
   };
 }
 
+// The machine under load: figures, families of programs and test runs by label. Never a command line nor a path.
+function machine(m: Json | null): Json | null {
+  if (!m) return null;
+  const now = m.now && typeof m.now === "object" ? (m.now as Json) : null;
+  const past = m.history && typeof m.history === "object" ? (m.history as Json) : null;
+  return {
+    ...pick(m, ["at", "machine", "states", "limits", "counts"]),
+    errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
+    now: now && {
+      ...pick(now, ["at", "cpu", "mem", "free_mb", "processes"]),
+      families: rows(now.families).map((f) => pick(f, ["name", "count", "cpu", "ram_mb"])),
+    },
+    history: past && {
+      ...pick(past, ["n", "cpu_median", "mem_max", "processes_max", "cpu_high_pct", "mem_high_pct"]),
+      hours: rows(past.hours).map((h) => pick(h, ["until", "n", "cpu", "mem"])),
+    },
+    runs: Array.isArray(m.runs) ? rows(m.runs).map((r) => pick(r, ["label", "pid", "state", "age_min", "processes", "ram_mb"])) : null,
+  };
+}
+
 // The last pass of the collectors (run_all.py): when, and which scripts failed. Not a reading: its absence is not said.
 function collect(c: Json | null): Json | null {
   if (!c) return null;
@@ -229,6 +249,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     dependencies: dependencies(raw.dependencies),
     engine: raw.engine && pick(raw.engine, ["at", "repo", "branch", "days", "guards", "main", "errors"]),
     inventory: inventory(raw.inventory),
+    machine: machine(raw.machine),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };

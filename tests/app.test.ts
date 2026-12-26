@@ -28,7 +28,21 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine"]);
+  });
+
+  it("gives the machine's load and its test runs, never a command line", async () => {
+    const machine = {
+      at: "x", machine: "laptop", states: [["alone", "Seul"]], limits: { cpu: 85, mem: 90 }, counts: { alone: 1 }, errors: [],
+      now: { at: "x", cpu: 50, mem: 60, free_mb: 100, processes: 9, families: [{ name: "browser", count: 2, cpu: 1, ram_mb: 30, session: "local_1234" }] },
+      history: { n: 1, cpu_median: 50, hours: [{ until: "x", n: 1, cpu: 50, mem: 60, raw: "no" }] },
+      runs: [{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40, cmd: "run /home/someone/private" }],
+    };
+    const body = await read({ machine });
+    expect(JSON.stringify(body)).not.toMatch(/someone|local_1234|raw/);
+    expect(body.machine.runs).toEqual([{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40 }]);
+    expect(body.machine.now.families[0].name).toBe("browser");
+    expect((await read({ machine: { at: "x", now: null, history: null, runs: null, errors: ["non lu"] } })).machine.runs).toBeNull();
   });
 
   it("gives the sessions and the queue cut down, without a session's ids", async () => {
