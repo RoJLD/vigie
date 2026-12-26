@@ -6,7 +6,7 @@ Without --config and --out it reads data/collect.json and writes data/readings, 
 is out of git, so neither a personal setting nor a real reading enters the repository.
 
 coverage.py first (the tower and the security view read which repos have a CI that says nothing), then tower.py,
-release_train.py (it reads tower.json), ops_state.py, runner_load.py and security_posture.py (it reads coverage.json;
+release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), runner_load.py and security_posture.py (it reads coverage.json;
 about three minutes for the two: --fast skips them and the app keeps their last reading), then the standalone page
 again so that it shows the readings of one pass.
 A script that fails is said and the others still run: the app shows what there is.
@@ -26,7 +26,7 @@ if "--out" not in args:
 out = Path(args[args.index("--out") + 1])
 if not Path(args[args.index("--config") + 1]).exists():
     sys.exit("no settings: copy collect/config.example.json to data/collect.json and fill it in")
-steps = [["coverage.py"], ["tower.py"], ["release_train.py"], ["ops_state.py"]]
+steps = [["coverage.py"], ["tower.py"], ["release_train.py"], ["ops_state.py"], ["sessions.py"]]
 if "--fast" not in sys.argv:
     steps += [["runner_load.py"], ["security_posture.py"]]
 steps.append(["tower.py", "--render-only"])

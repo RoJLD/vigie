@@ -142,3 +142,17 @@ details.unread li b { color: var(--ink); font-weight: 600; margin-right: 4px; }
 #covgrid { width: 100%; }
 #covgrid td.why { min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; padding: 0 8px 10px 24px; }
 #covgrid tr:has(+ tr.whyrow) td { border-bottom: 0; padding-bottom: 4px; }
+/* sessions in parallel */
+.gridwrap { overflow-x: auto; }
+#sesgrid { width: 100%; }
+#sesgrid tr.dim td { opacity: .55; }
+#sesgrid .state { font-weight: 500; }
+.tag { display: inline-block; margin: 0 5px 4px 0; padding: 1px 7px; border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: 12px; color: var(--ink); text-decoration: none; }
+.tag.item { color: var(--muted); border-style: dashed; }
+.pile { display: grid; grid-template-columns: 170px minmax(80px, 260px) 28px 1fr; gap: 10px; align-items: center; padding: 5px 0; font-size: 13.5px; }
+.pile .repo { font-family: var(--mono); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pile .track { position: relative; height: 10px; background: var(--line); border-radius: 5px; }
+.pile .track b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
+.pile .track i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+h3.sub { margin: 18px 0 8px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+@media (max-width: 620px) { .pile { grid-template-columns: 1fr 28px; } .pile .track, .pile .meta { grid-column: 1 / 3; } }

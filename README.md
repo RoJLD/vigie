@@ -15,6 +15,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 |---|---|
 | Aujourd'hui | What waits for me, what can go now, what is wrong |
 | Flux | From written code to running code, stage by stage, then repo by repo (sorted, filtered: made for many repos) |
+| Sessions | Who works on what right now, which repository the agents crowd, what waits on the owner and frees the most |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
 | Releases | The release train: who waits for a tag, who is late, the pins |
 | CI | What the CI really checks per repo, and its load over 7 days |
@@ -41,8 +42,8 @@ pnpm test; pnpm typecheck; pnpm lint
 
 ## Where the readings come from
 
-Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json` and `ops.json`
-in one folder, the first of:
+Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json`, `ops.json` and
+`sessions.json` in one folder, the first of:
 
 1. the environment variable `VIGIE_READINGS`;
 2. `readings` in `data/vigie.json` (this machine's setting; `data/` is out of git);

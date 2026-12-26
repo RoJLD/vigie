@@ -19,7 +19,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -116,6 +116,28 @@ function ops(o: Json | null): Json | null {
   };
 }
 
+// Titles of sessions and of what waits on the owner, as the collector cut them; a session's ids are left out.
+function sessions(s: Json | null): Json | null {
+  if (!s) return null;
+  const queue = s.queue && typeof s.queue === "object" ? (s.queue as Json) : null;
+  return {
+    at: s.at,
+    states: s.states,
+    bands: s.bands,
+    settings: s.settings ?? {},
+    errors: Array.isArray(s.errors) ? s.errors : [],
+    counts: s.counts ?? {},
+    sessions: s.sessions === null ? null : rows(s.sessions).map((x) => pick(x, ["title", "role", "parent", "state", "quiet_min", "live", "ctx_pct", "blocked", "items", "prs", "repos"])),
+    repos: rows(s.repos).map((r) => pick(r, ["repo", "sessions", "n", "prs", "over"])),
+    shared: rows(s.shared).map((r) => pick(r, ["kind", "what", "sessions"])),
+    queue: queue && {
+      ...pick(queue, ["total", "kinds", "bands", "frees"]),
+      projects: rows(queue.projects).map((p) => pick(p, ["project", "n", "soon"])),
+      top: rows(queue.top).map((e) => pick(e, ["project", "kind", "title", "age_days", "unblocks", "band"])),
+    },
+  };
+}
+
 export function readings(dir: string): Json {
   const raw = Object.fromEntries(FILES.map((name) => [name, load(join(dir, `${name}.json`))])) as Record<(typeof FILES)[number], Json | null>;
   const tower = raw.tower;
@@ -130,6 +152,7 @@ export function readings(dir: string): Json {
     runners: runners(raw.runners),
     security: security(raw.security),
     ops: ops(raw.ops),
+    sessions: sessions(raw.sessions),
     missing: FILES.filter((name) => !raw[name]),
   };
 }

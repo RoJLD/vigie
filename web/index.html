@@ -73,6 +73,25 @@
     <div class="scroll" style="margin-top:14px"><table id="rungrid"></table></div>
     <p class="meta" id="runmeta" style="margin:12px 0 0"></p>
   </section>
+  <section data-v="sessions" id="ses-panel" hidden>
+    <div class="panel" style="margin-bottom:20px">
+      <h2>Qui travaille en ce moment</h2>
+      <div id="seshead" style="display:flex;flex-wrap:wrap;gap:14px 36px;margin-bottom:14px"></div>
+      <div class="gridwrap"><table id="sesgrid"></table></div>
+      <p class="meta" id="sesmeta" style="margin:10px 0 0"></p>
+    </div>
+    <div class="panel" style="margin-bottom:20px">
+      <h2>Où les sessions s'empilent</h2>
+      <div id="sesrepos"></div>
+      <div id="sesshared"></div>
+    </div>
+    <div class="panel">
+      <h2>Ce qui t'attend, le plus libérateur d'abord</h2>
+      <div class="legend" id="queuelegend" style="margin-top:0"></div>
+      <div id="queue"></div>
+      <p class="meta" id="queuemeta" style="margin:10px 0 0"></p>
+    </div>
+  </section>
   <section data-v="exploitation" class="panel" id="ops-panel" hidden>
     <h2 id="opshead">Fusionné, appliqué, sauvegardé</h2>
     <div id="ops" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px 28px"></div>
