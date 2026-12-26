@@ -16,11 +16,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
   function counts(rows) { const c = {}; for (const r of rows) c[r.cat] = (c[r.cat] || 0) + 1; return c; }
 
   function render() {
-    const rows = D.rows, c = counts(rows), total = rows.length;
+    const rows = D.rows, c = counts(rows);
     document.getElementById('title').textContent = D.title;
-    const when = new Date(D.at.replace('Z', ':00Z'));
-    document.getElementById('meta').innerHTML = `<span class="num">${total}</span> ouvertes · relevé du ${when.toLocaleString('fr-FR', {dateStyle: 'medium', timeStyle: 'short'})} · ` +
-      D.sources.map(s => s.error ? `<span class="warn">${esc(s.name)} : ${esc(s.error)}</span>` : `${esc(s.name)} <span class="num">${s.count}</span>`).join(' · ');
     document.getElementById('bar').innerHTML = D.cats.filter(([k]) => c[k]).map(([k, l]) =>
       `<button data-cat="${k}" style="flex:${c[k]};background:${color(k)}" title="${esc(l)} : ${c[k]}" aria-label="${esc(l)} : ${c[k]}"></button>`).join('');
     document.getElementById('legend').innerHTML = D.cats.filter(([k]) => c[k]).map(([k, l]) =>
@@ -120,9 +117,10 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       document.getElementById('covbar').innerHTML = vs.map(([k, l]) => `<span style="flex:${vc[k]};background:var(--v-${k})" title="${esc(l)} : ${vc[k]}"></span>`).join('');
       document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i style="background:var(--v-${k})"></i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
       const word = {runs: 'tourne', phantom: 'fantôme', declared: 'déclarée', none: '·'};
-      document.getElementById('covgrid').innerHTML = '<tr><th>Dépôt</th>' + C.kinds.map(([, l]) => `<th>${esc(l)}</th>`).join('') + '<th style="text-align:left">Pourquoi</th></tr>' +
+      document.getElementById('covgrid').innerHTML = '<tr><th>Dépôt</th>' + C.kinds.map(([, l]) => `<th>${esc(l)}</th>`).join('') + '</tr>' +
         C.repos.map(r => `<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;background:var(--v-${r.verdict})"></i><a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
-          C.kinds.map(([k]) => `<td><span class="kc ${esc(r.kinds[k])}">${word[r.kinds[k]] || esc(r.kinds[k])}</span></td>`).join('') + `<td class="why">${esc(r.why)}</td></tr>`).join('');
+          C.kinds.map(([k]) => `<td><span class="kc ${esc(r.kinds[k])}">${word[r.kinds[k]] || esc(r.kinds[k])}</span></td>`).join('') + '</tr>' +
+          (r.why ? `<tr class="whyrow"><td class="why" colspan="${C.kinds.length + 1}">${esc(r.why)}</td></tr>` : '')).join('');
     }
 
     const shown = rows.filter(r => (!state.cat || r.cat === state.cat) && (!state.repo || r.repo === state.repo));
@@ -178,8 +176,30 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       ci: [phantom, phantom > 0], exploitation: [alerts + late.length, false], securite: [D.security ? sum(D.security.repos.map(r => r.alerts)) : 0, false]};
     nav.innerHTML = '<div class="brand">' + esc(D.title) + '</div>' + VIEWS.map(([k, l]) => {
       const b = badge[k]; return `<a href="#${k}" data-nav="${k}">${esc(l)}${b && b[0] ? `<span class="badge${b[1] ? ' hot' : ''}">${b[0]}</span>` : ''}</a>`; }).join('');
+    // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
+    // photograph taken by the collectors, so an old one is said old, never shown as the present.
+    const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
+      security: D.security && D.security.at, ops: D.ops && D.ops.at};
+    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops']};
+    const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
+    const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
+    const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
+    const unread = D.sources.filter(s => s.error);
+    const old = Object.keys(AT).filter(k => AT[k] && hours(k) >= 24);
+    function meta(v) {
+      const keys = (USES[v] || Object.keys(AT)).filter(k => AT[k]);
+      const h = Math.max(0, ...keys.map(hours)), cls = h >= 24 ? ' stale' : h >= 6 ? ' old' : '';
+      const detail = keys.map(k => `${FILES[k]} : ${date(AT[k]).toLocaleString('fr-FR', {dateStyle: 'medium', timeStyle: 'short'})}`).join('\n');
+      document.getElementById('meta').innerHTML =
+        `<span class="pill fresh${cls}" title="${esc(detail)}">Relevé il y a ${ago(h)}${h >= 24 ? ', périmé' : h >= 6 ? ', ancien' : ''}</span>` +
+        (keys.includes('tower') ? `<span class="pill"><span class="num">${rows.length}</span> ouvertes</span>` +
+          D.sources.filter(s => !s.error).map(s => `<span class="pill">${esc(s.name)} <span class="num">${esc(s.count)}</span></span>`).join('') : '') +
+        (unread.length ? `<details class="unread"><summary class="pill">${unread.length} source${unread.length > 1 ? 's' : ''} non lue${unread.length > 1 ? 's' : ''}</summary><ul>` +
+          unread.map(s => `<li><b>${esc(s.name)}</b> ${esc(s.error)}</li>`).join('') + '</ul></details>' : '');
+    }
     function route() {
       const v = VIEWS.some(([k]) => '#' + k === location.hash) ? location.hash.slice(1) : VIEWS[0][0];
+      meta(v);
       document.querySelectorAll('section[data-v]').forEach(s => s.classList.toggle('off', s.dataset.v !== v));
       nav.querySelectorAll('a').forEach(a => a.dataset.nav === v ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
       document.getElementById('viewtitle').textContent = VIEWS.find(([k]) => k === v)[1];
@@ -190,14 +210,23 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     const li = (b, t) => `<li><b>${b}</b>${t}</li>`;
     document.getElementById('home').innerHTML =
       `<div class="card" style="border-top-color:var(--c-hold)"><h3>Ce qui t'attend</h3><div class="big" style="color:var(--c-hold)">${topHolds.length}</div><ul>` +
-        (topHolds.map(([w, c]) => li(c + ' PR', esc(w))).join('') || '<li>Aucun geste attendu.</li>') + `</ul><a class="go" href="#pr">Voir les PR retenues</a></div>` +
+        (topHolds.map(([w, c]) => li(c + ' PR', esc(w))).join('') || '<li>Aucun geste attendu.</li>') + `</ul><p class="note">Ces gestes sont ceux écrits à la main dans les réglages de la collecte.</p><a class="go" href="#pr">Voir les PR retenues</a></div>` +
       `<div class="card" style="border-top-color:var(--c-free)"><h3>Ce qui peut partir maintenant</h3><div class="big" style="color:var(--c-free)">${n(['free'])}</div><ul>` +
         li(n(['free']), 'PR prêtes, voie libre') + li(n(['ordered']), 'PR prêtes, à passer dans l\'ordre') +
         bigConvoys.map(([r, s]) => li(s, 'en convoi dans ' + esc(r))).join('') + `</ul><a class="go" href="#pr">Voir les convois</a></div>` +
       `<div class="card" style="border-top-color:var(--v-phantom)"><h3>Ce qui cloche</h3><div class="big" style="color:var(--v-phantom)">${(phantom ? 1 : 0) + (alerts ? 1 : 0) + (late.length ? 1 : 0) + (gapsBackup ? 1 : 0)}</div><ul>` +
         (phantom ? li(phantom, 'dépôts dont l’hébergeur refuse de lancer la CI') : '') + (late.length ? li(late.length, 'dépôts fusionnés mais pas appliqués ici') : '') +
         (alerts ? li(alerts, 'alertes ouvertes du moteur') : '') + (gapsBackup ? li(gapsBackup, 'manques dans les sauvegardes') : '') +
-        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a></div>`;
+        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a></div>` +
+      (() => {
+        const blind = unread.map(s => li(esc(s.name), 'source non lue')).concat(
+          (D.missing || []).map(m => li('Absent', 'le relevé « ' + esc(FILES[m] || m) + ' »')),
+          old.map(k => li(ago(hours(k)), 'depuis le dernier relevé « ' + esc(FILES[k]) + ' »')),
+          (D.runners ? D.runners.unread : []).map(u => li(esc(u.name), 'machines de CI non lues')));
+        return `<div class="card"><h3>Ce que Vigie ne voit pas</h3><div class="big" style="color:var(--muted)">${blind.length}</div><ul>` +
+          (blind.join('') || '<li>Toutes les sources réglées ont répondu.</li>') +
+          `</ul><p class="note">Un relevé est une photo prise par la collecte : Vigie ne lit rien d'elle-même.</p><a class="go" href="#reglages">Voir d'où viennent les relevés</a></div>`;
+      })();
 
     // flow: the pipeline
     const merged = sum(Object.values(D.flow || {}).map(sum));
@@ -231,6 +260,16 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     }
     document.getElementById('fluxfilter').addEventListener('input', grid);
     grid(); route();
+
+    // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
+    // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
+    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at].join('|');
+    const seen = stamp(D);
+    setInterval(() => {
+      route();
+      if (document.hidden) return;
+      fetch('/api/readings', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => { if (d && d.at && stamp(d) !== seen) location.reload(); }).catch(() => undefined);
+    }, 60000);
   })();
 }
 

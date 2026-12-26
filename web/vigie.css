@@ -117,3 +117,28 @@ section.off, .head.off { display: none !important; }
   nav.side a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--accent); }
   .shell main { padding: 16px 16px 40px; }
 }
+
+/* the line under a view's title: how old its readings are, then what was read, then what was not */
+#meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.pill.fresh { color: var(--ink); }
+.pill.fresh::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c-free); }
+.pill.fresh.old { border-color: var(--c-hold); }
+.pill.fresh.old::before { background: var(--c-hold); }
+.pill.fresh.stale { border-color: var(--c-conflict); color: var(--c-conflict); }
+.pill.fresh.stale::before { background: var(--c-conflict); }
+details.unread { position: relative; }
+details.unread summary { cursor: pointer; list-style: none; border-color: var(--c-hold); color: var(--ink); }
+details.unread summary::-webkit-details-marker { display: none; }
+details.unread ul { position: absolute; z-index: 5; top: 26px; left: 0; width: min(520px, 80vw); margin: 0; padding: 10px 12px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+details.unread li b { color: var(--ink); font-weight: 600; margin-right: 4px; }
+.card .note { margin: 0; font-size: 12px; color: var(--muted); }
+/* the pipeline fits its panel: its stages wrap, no bar to scroll */
+.pipe { overflow-x: visible; flex-wrap: wrap; row-gap: 10px; }
+.stage { flex: 1 1 0; min-width: 104px; margin-right: 18px; }
+.stage .n { white-space: nowrap; font-size: 22px; }
+.stage:not(:last-child)::after { right: -14px; }
+/* the reason of a CI verdict wraps inside its table */
+#covgrid { width: 100%; }
+#covgrid td.why { min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; padding: 0 8px 10px 24px; }
+#covgrid tr:has(+ tr.whyrow) td { border-bottom: 0; padding-bottom: 4px; }
