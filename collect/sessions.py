@@ -125,7 +125,12 @@ def queue_of(projects: list[dict], top: int) -> dict:
     for e in entries:
         kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
         bands[e["band"]] = bands.get(e["band"], 0) + 1
+    refused = [{"project": p.get("project", ""), "n": int(p.get("guard_refusals") or 0)} for p in projects
+               if isinstance(p.get("guard_refusals"), int) and p["guard_refusals"]]
+    days = next((p.get("days") for p in projects if p.get("days")), None)
     return {"total": len(entries), "kinds": kinds, "bands": bands, "frees": sum(e["unblocks"] for e in entries),
+            "refusals": {"total": sum(r["n"] for r in refused), "days": days,
+                         "by": sorted(refused, key=lambda r: -r["n"])[:6]},
             "projects": sorted(per, key=lambda r: (-r["soon"], -r["n"])), "top": entries[:top]}
 
 

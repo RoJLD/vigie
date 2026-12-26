@@ -84,6 +84,12 @@ class Queue(unittest.TestCase):
         self.assertEqual(q["kinds"], {"action": 2, "decision": 1})
         self.assertEqual([p["project"] for p in q["projects"]], ["p", "q"])
 
+    def test_the_refusals_of_the_guards_are_kept_with_their_window(self):
+        q = sessions.queue_of([{"project": "p", "days": 28, "guard_refusals": 4, "entries": []},
+                               {"project": "q", "days": 28, "guard_refusals": 9, "entries": []},
+                               {"project": "r", "guard_refusals": 0, "entries": []}], 5)
+        self.assertEqual(q["refusals"], {"total": 13, "days": 28, "by": [{"project": "q", "n": 9}, {"project": "p", "n": 4}]})
+
 
 class Reading(unittest.TestCase):
     def test_an_answer_that_did_not_come_is_said(self):

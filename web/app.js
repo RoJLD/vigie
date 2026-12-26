@@ -1,7 +1,7 @@
 // Vigie's page: one read of its own server (/api/readings: what the collectors left as files), drawn as views.
 // Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
 // with the server off it says so and shows nothing old.
-const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances" };
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur" };
 
 function start(D) {
   D.title = "Vigie";
@@ -167,6 +167,59 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       document.getElementById('depmeta').textContent = (G.unread || []).length ? 'Ce qui n’est pas lu : ' + G.unread.join(' ; ') + '.' : '';
     }
 
+    // the engine at work: its release, what its guards did, who calls it, its health. Put together from readings
+    // other views already show; only the guards' week and the main branch's checks are its own (engine.json).
+    const E = D.engine, ER = (D.dependencies || {}).release;
+    document.getElementById('eng-panel').hidden = !(E || ER);
+    if (E || ER) {
+      const who = ER ? ER.provider : short(E.repo || '');
+      const fr = v => esc(Number(v || 0).toLocaleString('fr-FR'));
+      const st = (v, l, hot) => `<div class="stage${hot ? ' stuck' : ''}"><div class="n">${esc(v)}</div><div class="l">${esc(l)}</div></div>`;
+      const wagon = (D.train ? D.train.wagons : []).find(w => short(w.repo).toLowerCase() === String(who).toLowerCase());
+      const pins = (D.train ? D.train.pins : []);
+      const engLines = (D.ops ? D.ops.lines : []).filter(l => l.kind === 'engine');
+      const here = engLines.find(l => !/épingl/i.test(l.name));
+      document.getElementById('enghead').textContent = 'Le moteur' + (who ? ' (' + who + ')' : '') + ' : de son code à ce qui tourne ici';
+      document.getElementById('engrail').innerHTML =
+        (ER ? st(ER.files, 'fichiers changés depuis le dernier tag') : '') +
+        (wagon ? st(wagon.ahead || 0, 'commits en attente de release', (wagon.ahead || 0) > 0) + st(wagon.tag || '?', 'dernier tag') : '') +
+        pins.map(p => st(p.pinned || '?', p.name, p.behind > 0)).join('') +
+        (here ? st((/\d+\.\d+\.\d+/.exec(here.why) || ['?'])[0], 'installé sur cette machine', here.state !== 'ok') : '');
+      const calls = (D.dependencies ? D.dependencies.links : []).filter(x => x.kind === 'calls' && x.from === String(who).toLowerCase());
+      const waits = calls.filter(x => x.state === 'waits').length;
+      const copies = (D.dependencies ? D.dependencies.links : []).filter(x => x.kind === 'pin' && x.from === String(who).toLowerCase());
+      const late = copies.filter(x => x.state === 'drift').length;
+      document.getElementById('engsay').innerHTML = (D.dependencies
+        ? (waits ? `<span style="color:var(--v-phantom)">${esc(waits)} projet(s) attendent la prochaine release</span> : une commande qu’ils appellent change.`
+          : '<span style="color:var(--v-verified)">Aucun projet n’attend la prochaine release</span> : aucune commande appelée ne change.') : '') +
+        (wagon ? ' ' + esc(wagon.why) + '.' : '') + (here && here.state !== 'ok' ? ` <span style="color:var(--c-hold)">${esc(here.why)}.</span>` : '');
+      const li = (b, t, c) => `<li><b${c ? ` style="color:var(${c})"` : ''}>${b}</b><span>${t}</span></li>`;
+      const G2 = E && E.guards, RF = D.sessions && D.sessions.queue && D.sessions.queue.refusals;
+      document.getElementById('engflow').innerHTML = '<ul class="facts">' +
+        (G2 ? li(fr(G2.runs), `passages de ses gardes en ${esc(E.days)} jours`) +
+          li(fr(G2.slow), `passages de plus de ${esc(G2.slow_s)} s`, G2.slow ? '--c-hold' : '') +
+          G2.slowest.slice(0, 3).map(r => li(fr(r.slow), `lents sur « ${esc(r.category)} » (${esc(r.hook)}), jusqu’à ${esc(Math.round(r.max_s || 0))} s`)).join('')
+          : li('?', 'ses gardes : non lues')) +
+        (RF ? li(fr(RF.total), `refus de ses gardes en ${esc(RF.days)} jours` + (RF.by.length ? ', dont ' + RF.by.slice(0, 3).map(p => `${esc(p.project === '(other folders)' ? 'hors projets' : p.project)} ${fr(p.n)}`).join(', ') : '')) : li('?', 'refus de ses gardes : non lus')) +
+        (D.sessions && D.sessions.queue ? li(fr(D.sessions.queue.total), 'entrées qu’il tient dans ta file') : '') + '</ul>';
+      const cmax = Math.max(1, ...calls.map(x => x.weight || 0));
+      document.getElementById('engusers').innerHTML = calls.length ? '<ul class="facts">' + calls.slice().sort((a, b) => b.weight - a.weight).map(x =>
+        li(fr(x.weight), `<i class="ebar" style="width:${Math.max(3, Math.round(110 * x.weight / cmax))}px;background:var(${x.state === 'waits' ? '--v-phantom' : '--accent'})"></i><a href="#dependances/${encodeURIComponent(x.to)}" style="color:var(--ink)">${esc(x.to)}</a>`)).join('') + '</ul>' +
+        `<p class="note">Commandes du moteur appelées par projet.${copies.length ? ` ${esc(copies.length)} dépôts en gardent une copie, dont ${esc(late)} en retard.` : ''}</p>`
+        : '<p class="meta">Aucun appel relevé : lancer la collecte des dépendances.</p>';
+      const M = E && E.main, O = D.ops;
+      const sched = (O ? O.lines : []).filter(l => l.kind === 'schedule'), schedBad = sched.filter(l => l.state !== 'ok').length;
+      document.getElementById('enghealth').innerHTML = '<ul class="facts">' +
+        (M ? li(M.state === 'green' ? '✓' : M.state === 'red' ? fr(M.failure) : M.state === 'running' ? '…' : '·',
+          M.state === 'green' ? `sa branche ${esc(E.branch)} est verte (${esc(M.success)} vérifications)` : M.state === 'red' ? `vérification(s) en échec sur ${esc(E.branch)} : ${M.failing.map(esc).join(', ')}`
+            : M.state === 'running' ? `vérifications en cours sur ${esc(E.branch)}` : `aucune vérification lancée sur ${esc(E.branch)}`,
+          M.state === 'green' ? '--v-verified' : M.state === 'red' ? '--v-phantom' : '') : li('?', 'sa branche principale : non lue')) +
+        (O ? li(fr(O.alerts.length), 'alertes ouvertes, les plus graves', O.alerts.length ? '--v-phantom' : '') +
+          li(fr((O.counts.backup || {}).gap || 0), 'manques dans les sauvegardes', (O.counts.backup || {}).gap ? '--c-hold' : '') +
+          li(sched.length ? fr(schedBad) : '?', sched.length ? `tâche(s) planifiée(s) en défaut sur ${esc(sched.length)}` : 'tâches planifiées : non lues', schedBad ? '--c-hold' : '') : li('?', 'alertes et sauvegardes : non lues')) + '</ul>';
+      document.getElementById('engmeta').textContent = ((E && E.errors) || []).join(' · ');
+    }
+
     // sessions in parallel, and the owner's queue: what the engine says, kept and sorted by the collector
     const X = D.sessions;
     document.getElementById('ses-panel').hidden = !X;
@@ -268,7 +321,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
   // ---- the app: navigation, home, flow
   (function () {
-    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["reglages", "Réglages"]];
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["reglages", "Réglages"]];
     const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
     const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
     const n = cats => rows.filter(r => cats.includes(r.cat)).length;
@@ -291,8 +344,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
     // photograph taken by the collectors, so an old one is said old, never shown as the present.
     const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
-      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at};
-    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies']};
+      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at};
+    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops']};
     const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
     const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
     const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
@@ -384,7 +437,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
-    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at].join('|');
+    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at].join('|');
     const seen = stamp(D);
     setInterval(() => {
       route();

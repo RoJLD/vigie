@@ -28,7 +28,7 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine"]);
   });
 
   it("gives the sessions and the queue cut down, without a session's ids", async () => {
@@ -84,7 +84,7 @@ describe("app", () => {
     const body = await read({ ops });
     expect(JSON.stringify(body)).not.toContain("token-looking");
     expect(body.ops.alerts).toEqual([{ project: "p", level: "error", subject: "s", since_days: 1 }]);
-    expect(body.ops.lines).toEqual([{ area: "deploy", name: "app", state: "late", why: "3 commit(s)" }]);
+    expect(body.ops.lines).toEqual([{ area: "deploy", kind: "checkout", name: "app", state: "late", why: "3 commit(s)" }]);
   });
 
   it("counts the repositories with no version tag, whether the collector gave a number or a list", async () => {

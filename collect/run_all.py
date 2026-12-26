@@ -6,7 +6,7 @@ Without --config and --out it reads data/collect.json and writes data/readings, 
 is out of git, so neither a personal setting nor a real reading enters the repository.
 
 coverage.py first (the tower and the security view read which repos have a CI that says nothing), then tower.py,
-release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), dependencies.py, runner_load.py and
+release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), dependencies.py, engine.py, runner_load.py and
 security_posture.py (it reads coverage.json; about three minutes for the two: --fast skips them and the app keeps
 their last reading), then the standalone page again so that it shows the readings of one pass.
 --auto is what a schedule runs (schedule.py): fast, unless the two slow readings are older than SLOW_HOURS.
@@ -31,7 +31,7 @@ SLOW = ["runner_load.py", "security_posture.py"]
 
 def steps_of(mode: str, out: Path, now: float) -> list[list[str]]:
     """The scripts of one pass. mode: full, fast, or auto (slow ones only when their readings are old or missing)."""
-    steps = [["coverage.py"], ["tower.py"], ["release_train.py"], ["ops_state.py"], ["sessions.py"], ["dependencies.py"]]
+    steps = [["coverage.py"], ["tower.py"], ["release_train.py"], ["ops_state.py"], ["sessions.py"], ["dependencies.py"], ["engine.py"]]
     slow = mode == "full"
     if mode == "auto":
         ages = [now - (out / name).stat().st_mtime if (out / name).exists() else None
