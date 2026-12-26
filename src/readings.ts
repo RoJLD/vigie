@@ -19,7 +19,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -148,6 +148,28 @@ const dependencies = (d: Json | null): Json | null =>
     links: rows(d.links).map((l) => pick(l, ["from", "to", "kind", "state", "detail", "source", "at", "weight"])),
   };
 
+// What should run and whether it does (vigie.inventory/v1). Names of units and machines, never an address: the
+// collector prints none, and only the fields a row shows are kept.
+function inventory(v: Json | null): Json | null {
+  if (!v) return null;
+  const own = v.inventory && typeof v.inventory === "object" ? (v.inventory as Json) : {};
+  return {
+    at: v.at,
+    machine: v.machine ?? null,
+    missing: Boolean(v.missing),
+    states: rows(v.states).map((s) => pick(s, ["id", "label"])),
+    counts: v.counts ?? {},
+    problems: Array.isArray(own.problems) ? own.problems : [],
+    units: rows(v.units).map((u) => ({
+      ...pick(u, ["id", "name", "on", "kind", "deployer", "exposure", "via", "stage"]),
+      wanted: u.wanted && typeof u.wanted === "object" ? pick(u.wanted as Json, ["kind", "ref"]) : null,
+      running: u.running && typeof u.running === "object" ? pick(u.running as Json, ["state", "why", "behind", "read_hours_ago"]) : null,
+    })),
+    undeclared: rows(v.undeclared).map((u) => pick(u, ["name", "on", "state", "why"])),
+    unread: rows(v.unread).map((u) => pick(u, ["what", "why"])),
+  };
+}
+
 // The last pass of the collectors (run_all.py): when, and which scripts failed. Not a reading: its absence is not said.
 function collect(c: Json | null): Json | null {
   if (!c) return null;
@@ -171,6 +193,7 @@ export function readings(dir: string): Json {
     sessions: sessions(raw.sessions),
     dependencies: dependencies(raw.dependencies),
     engine: raw.engine && pick(raw.engine, ["at", "repo", "branch", "days", "guards", "main", "errors"]),
+    inventory: inventory(raw.inventory),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };

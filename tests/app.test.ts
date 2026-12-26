@@ -28,7 +28,7 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory"]);
   });
 
   it("gives the sessions and the queue cut down, without a session's ids", async () => {
@@ -91,6 +91,20 @@ describe("app", () => {
     const a = await read({ release_train: { at: "x", states: [], untagged: 48, pins: [], wagons: [] } });
     const b = await read({ release_train: { at: "x", states: [], untagged: ["r1", "r2"], pins: [], wagons: [] } });
     expect([a.train.untagged, b.train.untagged]).toEqual([48, 2]);
+  });
+
+  it("gives the inventory's units cut down to what a row shows", async () => {
+    const inventory = {
+      schema: "vigie.inventory/v1", at: "x", machine: "laptop", inventory: { problems: [] }, states: [{ id: "ok", label: "En ordre" }],
+      counts: { units: 1, by_state: { ok: 1 }, by_exposure: { internet: 1 }, exposed_not_ok: 0, by_machine: { cluster: 1 } },
+      units: [{ id: "service:wiki@cluster", name: "wiki", on: "cluster", kind: "service", deployer: "argocd", root: "/srv/wiki", wanted: { kind: "branch", ref: "HEAD" }, exposure: "internet", via: "tunnel", running: { state: "ok", why: "Synced", revision: "abc123", sync: "Synced" } }],
+      undeclared: [], unread: [{ what: "the NAS", why: "no reader" }],
+    };
+    const body = await read({ inventory });
+    expect(JSON.stringify(body)).not.toContain("/srv/wiki");
+    expect(JSON.stringify(body)).not.toContain("abc123");
+    expect(body.inventory.units[0]).toEqual({ id: "service:wiki@cluster", name: "wiki", on: "cluster", kind: "service", deployer: "argocd", exposure: "internet", via: "tunnel", stage: null, wanted: { kind: "branch", ref: "HEAD" }, running: { state: "ok", why: "Synced", behind: null, read_hours_ago: null } });
+    expect(body.inventory.unread).toEqual([{ what: "the NAS", why: "no reader" }]);
   });
 
   it("says what the last collection failed to read", async () => {

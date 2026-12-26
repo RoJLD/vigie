@@ -1,7 +1,7 @@
 // Vigie's page: one read of its own server (/api/readings: what the collectors left as files), drawn as views.
 // Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
 // with the server off it says so and shows nothing old.
-const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur" };
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", inventory: "l'inventaire" };
 
 function start(D) {
   D.title = "Vigie";
@@ -220,6 +220,46 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       document.getElementById('engmeta').textContent = ((E && E.errors) || []).join(' · ');
     }
 
+    // the inventory: what is supposed to run, where, and whether it does, the units reached from outside first
+    const V = D.inventory;
+    document.getElementById('inv-panel').hidden = !V;
+    if (V) {
+      const vc = {gap: '--v-phantom', late: '--c-hold', unknown: '--c-draft', ok: '--v-verified'};
+      const xl = {internet: 'Internet', vpn: 'VPN', lan: 'Réseau local', local: 'Cette machine', unknown: 'Inconnue'};
+      const vs = Object.fromEntries((V.states || []).map(s => [s.id, s.label])), cn = V.counts || {}, units = V.units || [];
+      const pick = {on: '', exposure: '', state: ''};
+      const big = (v, l, c) => `<div><div class="num" style="font-size:24px;font-weight:500;line-height:1.1${c ? ';color:var(' + c + ')' : ''}">${esc(v)}</div><div class="meta">${esc(l)}</div></div>`;
+      const bs = cn.by_state || {};
+      document.getElementById('invhead').innerHTML = V.missing ? '' :
+        big(cn.units || 0, 'unités déclarées') + big(cn.exposed_not_ok || 0, 'exposées et pas en ordre', cn.exposed_not_ok ? '--v-phantom' : '') +
+        big(bs.gap || 0, 'absentes ou en panne', bs.gap ? '--v-phantom' : '') + big(bs.late || 0, 'en retard de version', bs.late ? '--c-hold' : '') +
+        big(bs.unknown || 0, 'non lues') + big(bs.ok || 0, 'en ordre', '--v-verified');
+      const chips = (key, counts, label) => Object.entries(counts || {}).filter(([, n]) => n).map(([k, n]) =>
+        `<button class="chip" data-inv="${key}" data-val="${esc(k)}" aria-pressed="${pick[key] === k}">${esc(label(k))} <span class="num">${esc(n)}</span></button>`).join('');
+      function draw() {
+        document.getElementById('invfilters').innerHTML = V.missing ? '' :
+          '<span class="meta">Machine</span> ' + chips('on', cn.by_machine, k => k) + '<span class="meta" style="margin-left:10px">Exposition</span> ' + chips('exposure', cn.by_exposure, k => xl[k] || k) +
+          '<span class="meta" style="margin-left:10px">État</span> ' + chips('state', bs, k => vs[k] || k);
+        const shown = units.filter(u => (!pick.on || u.on === pick.on) && (!pick.exposure || u.exposure === pick.exposure) && (!pick.state || (u.running || {}).state === pick.state));
+        document.getElementById('invgrid').innerHTML = shown.length ? '<tr><th style="text-align:left">Unité</th><th style="text-align:left">Où</th><th style="text-align:left">Exposition</th><th style="text-align:left">État</th><th style="text-align:left">Ce qui est lu</th></tr>' +
+          shown.slice(0, 120).map(u => { const r = u.running || {}; return `<tr><td style="text-align:left;white-space:normal"><b style="font-weight:500">${esc(u.name || u.id)}</b><br><span class="meta">${esc(u.kind || '')}${u.deployer ? ' · ' + esc(u.deployer) : ''}${u.stage ? ' · ' + esc(u.stage) : ''}</span></td>` +
+            `<td style="text-align:left">${esc(u.on || '')}</td>` +
+            `<td style="text-align:left${u.exposure === 'internet' ? ';font-weight:600' : ''}">${esc(xl[u.exposure] || u.exposure || '')}${u.via && u.via !== 'none' ? `<br><span class="meta">par ${esc(u.via)}</span>` : ''}</td>` +
+            `<td style="text-align:left;color:var(${vc[r.state] || '--muted'});font-weight:500">${esc(vs[r.state] || r.state || '')}</td>` +
+            `<td style="text-align:left;white-space:normal;font-size:12.5px;color:var(--muted)">${esc(r.why || '')}${u.wanted && u.wanted.ref ? ` · voulu : ${esc(u.wanted.ref)}` : ''}</td></tr>`; }).join('')
+          : '';
+        document.getElementById('invmore').textContent = V.missing ? 'Aucun inventaire réglé : clé « inventory » des réglages de la collecte.'
+          : `${shown.length} unité(s) sur ${units.length}` + (shown.length > 120 ? ', les 120 premières affichées' : '') + '. Les unités joignables depuis Internet viennent en premier.';
+      }
+      document.getElementById('inv-panel').addEventListener('click', e => { const b = e.target.closest('[data-inv]'); if (!b) return;
+        pick[b.dataset.inv] = pick[b.dataset.inv] === b.dataset.val ? '' : b.dataset.val; draw(); });
+      draw();
+      document.getElementById('invextra').innerHTML =
+        ((V.undeclared || []).length ? '<h3 class="sub">Tourne sans être déclaré</h3>' + V.undeclared.map(u => `<div class="oline" style="border-left-color:var(--c-hold)"><b>${esc(u.name)}</b> <span class="meta">${esc(u.on || '')}</span><br><span class="meta">${esc(u.why || '')}</span></div>`).join('') : '') +
+        ((V.problems || []).length ? '<h3 class="sub">Problèmes de l’inventaire lui-même</h3>' + V.problems.map(p => `<div class="oline" style="border-left-color:var(--v-phantom)">${esc(typeof p === 'string' ? p : JSON.stringify(p))}</div>`).join('') : '') +
+        ((V.unread || []).length ? '<h3 class="sub">Ce que l’inventaire ne lit pas</h3>' + V.unread.map(u => `<div class="oline"><b>${esc(u.what)}</b>${u.why ? `<br><span class="meta">${esc(u.why)}</span>` : ''}</div>`).join('') : '');
+    }
+
     // sessions in parallel, and the owner's queue: what the engine says, kept and sorted by the collector
     const X = D.sessions;
     document.getElementById('ses-panel').hidden = !X;
@@ -321,7 +361,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
   // ---- the app: navigation, home, flow
   (function () {
-    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["reglages", "Réglages"]];
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
     const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
     const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
     const n = cats => rows.filter(r => cats.includes(r.cat)).length;
@@ -338,14 +378,14 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     // navigation
     const nav = document.getElementById('nav');
     const badge = {pr: [n(HELD.concat(READY)), false], 'aujourd-hui': [sum(Object.values(holds)), true], releases: [wag.length, false],
-      ci: [phantom, phantom > 0], exploitation: [alerts + late.length, false], sessions: [D.sessions && D.sessions.counts ? D.sessions.counts.live || 0 : 0, false], securite: [D.security ? sum(D.security.repos.map(r => r.alerts)) : 0, false]};
+      ci: [phantom, phantom > 0], exploitation: [alerts + late.length, false], inventaire: [D.inventory && D.inventory.counts ? D.inventory.counts.exposed_not_ok || 0 : 0, true], sessions: [D.sessions && D.sessions.counts ? D.sessions.counts.live || 0 : 0, false], securite: [D.security ? sum(D.security.repos.map(r => r.alerts)) : 0, false]};
     nav.innerHTML = '<div class="brand">' + esc(D.title) + '</div>' + VIEWS.map(([k, l]) => {
       const b = badge[k]; return `<a href="#${k}" data-nav="${k}">${esc(l)}${b && b[0] ? `<span class="badge${b[1] ? ' hot' : ''}">${b[0]}</span>` : ''}</a>`; }).join('');
     // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
     // photograph taken by the collectors, so an old one is said old, never shown as the present.
     const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
-      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at};
-    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops']};
+      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at};
+    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory']};
     const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
     const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
     const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
@@ -437,7 +477,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
-    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at].join('|');
+    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at, d.inventory && d.inventory.at].join('|');
     const seen = stamp(D);
     setInterval(() => {
       route();
