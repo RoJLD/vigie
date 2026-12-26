@@ -14,8 +14,9 @@ python -m unittest test_machine_state    # the rules, no command run
 | `history` | per hour, the processor's median and the memory's highest; over the window, the share of the samples at or above the limits | the samples another tool writes |
 | `now` | the newest sample, and its programs put together by family | the same, when it is less than `stale_minutes` old |
 | `runs` | each test run: its label, its state, its age, its programs, its memory, its process id | this machine's list of processes, read twice |
+| `extensions` | per extension named in the settings: the copies the sessions opened, their memory, its calls and the last one | the same list of processes, and the sessions' transcripts |
 
-About 15 seconds, no network.
+About 15 seconds, no network; up to `use_seconds` more while transcripts are read for the first time.
 
 ## The states of a run
 
@@ -45,6 +46,14 @@ Under the optional `machine` key: `samples`, `hours` (24), `high_cpu` (85), `hig
 `top` (8 families), `watch_seconds` (8, between the two reads), `stuck_minutes` (60), `timeout` (90), and `runs`:
 `[{label, match, helper}]`, regular expressions tried in order on each command line. Given, it replaces the default
 list (Python, web and Node tests, browsers without a window). A `helper` is said only once its starter is gone.
+
+## The extensions
+
+`extensions`: `[{label, match, tool}]`. `match` finds a copy's command line (what a copy starts is part of it); `tool` finds the name
+of its server in the transcripts, `mcp__<server>__<tool>`. `transcripts` is a glob of those files. A pass reads what was added since the
+one before, for `use_seconds` (45) at most, and keeps its count in `extension_use.json` beside the readings: a number per day and
+server, never a word of a transcript nor its name. « unused » is no call in `unused_days` (30), and is said only once the whole window was
+read; until then the use is unknown. Calls alone are counted: an extension that only brings skills or hooks may serve without any.
 
 ## What it never writes
 

@@ -38,7 +38,9 @@ describe("app", () => {
       history: { n: 1, cpu_median: 50, hours: [{ until: "x", n: 1, cpu: 50, mem: 60, raw: "no" }] },
       runs: [{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40, cmd: "run /home/someone/private" }],
     };
-    const body = await read({ machine });
+    const extensions = [{ name: "Browser", copies: 2, processes: 4, ram_mb: 75, state: "used", calls: 4, last: "2026-01-09", cmd: "run /home/someone" }];
+    const body = await read({ machine: { ...machine, extensions } });
+    expect(body.machine.extensions[0].copies).toBe(2);
     expect(JSON.stringify(body)).not.toMatch(/someone|local_1234|raw/);
     expect(body.machine.runs).toEqual([{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40 }]);
     expect(body.machine.now.families[0].name).toBe("browser");

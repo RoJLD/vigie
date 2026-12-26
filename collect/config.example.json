@@ -35,7 +35,9 @@
   "dependencies": {"pins": [{"provider": "your-login/kit", "name": "kit", "file": "kit.json", "path": "kit_version", "latest_file": "VERSION"}], "aliases": {"another-name": "project"}, "links": [{"from": "library", "to": "an-app", "why": "pinned by tag, read on 2026-01-10"}]},
   "inventory": {"file": "/path/to/your/inventory.json", "machine": "laptop",
     "elsewhere": {"cmd": ["python", "tools/units.py", "--write"], "cwd": "/path/to/the/tool/that/computes/them"}},
-  "machine": {"samples": "/path/to/samples/machine-{date}.jsonl", "high_cpu": 85, "high_memory": 90},
+  "machine": {"samples": "/path/to/samples/machine-{date}.jsonl", "high_cpu": 85, "high_memory": 90,
+    "transcripts": "/path/to/sessions/**/*.jsonl",
+    "extensions": [{"label": "Browser", "match": "@example/browser-mcp", "tool": "plugin_browser"}]},
   "engine": {"repo": "your-login/engine", "branch": "main"},
   "sessions": {"brain": {"cmd": "brain", "cwd": "/path/to/the/engine/checkout"}},
   "shared_files": ["*CHANGELOG.md", "*changes/*", "*README.md"]
