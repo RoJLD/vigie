@@ -177,7 +177,8 @@ function machine(m: Json | null): Json | null {
   const now = m.now && typeof m.now === "object" ? (m.now as Json) : null;
   const past = m.history && typeof m.history === "object" ? (m.history as Json) : null;
   return {
-    ...pick(m, ["at", "machine", "states", "limits", "counts"]),
+    ...pick(m, ["at", "machine", "states", "limits", "counts", "unused_days"]),
+    extensions: Array.isArray(m.extensions) ? rows(m.extensions).map((e) => pick(e, ["name", "copies", "processes", "ram_mb", "state", "calls", "last"])) : null,
     errors: Array.isArray(m.errors) ? m.errors.map(String) : [],
     now: now && {
       ...pick(now, ["at", "cpu", "mem", "free_mb", "processes"]),
