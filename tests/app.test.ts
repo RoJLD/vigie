@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
-import { readingsDir } from "../src/readings.ts";
+import { readingsDir, unitsSetting } from "../src/readings.ts";
 
 // Made-up readings: no real repository, account or host is ever written in this repo.
 function folder(files: Record<string, unknown>): string {
@@ -14,7 +14,7 @@ function folder(files: Record<string, unknown>): string {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page reads this JSON untyped, and so do its tests
 async function read(files: Record<string, unknown>): Promise<any> {
-  return (await createApp({ readings: folder(files) }).request("/api/readings")).json();
+  return (await createApp({ readings: folder(files), units: null }).request("/api/readings")).json();
 }
 
 describe("app", () => {
@@ -105,6 +105,21 @@ describe("app", () => {
     expect(JSON.stringify(body)).not.toContain("abc123");
     expect(body.inventory.units[0]).toEqual({ id: "service:wiki@cluster", name: "wiki", on: "cluster", kind: "service", deployer: "argocd", exposure: "internet", via: "tunnel", stage: null, wanted: { kind: "branch", ref: "HEAD" }, running: { state: "ok", why: "Synced", behind: null, read_hours_ago: null } });
     expect(body.inventory.unread).toEqual([{ what: "the NAS", why: "no reader" }]);
+  });
+
+  it("reads the units computed elsewhere when recent, and its own inventory otherwise", async () => {
+    const unit = (name: string) => ({ id: name, name, on: "laptop", running: { state: "ok", why: "" } });
+    const own = { schema: "vigie.inventory/v1", at: "x", states: [], counts: { units: 1 }, units: [unit("mine")] };
+    const dir = folder({ inventory: own, hub: { schema: "hub.units/v1", at: new Date().toISOString(), states: [], counts: { units: 1 }, units: [unit("theirs")] }, old: { schema: "hub.units/v1", at: "2020-01-01T00:00:00Z", units: [unit("stale")] }, broken: "{\"units\": [" });
+    const ask = async (file: string | null) => (await createApp({ readings: dir, units: file ? { file: join(dir, file), maxHours: 6 } : null }).request("/api/readings")).json() as Promise<{ inventory: { from: string; units: { name: string }[] } }>;
+    expect((await ask("hub.json")).inventory).toMatchObject({ from: "hub", units: [{ name: "theirs" }] });
+    for (const file of ["old.json", "broken.json", "absent.json", null]) expect((await ask(file)).inventory).toMatchObject({ from: "vigie", units: [{ name: "mine" }] });
+  });
+
+  it("finds where that reading is from the environment, then from data/vigie.json", () => {
+    const root = mkdtempSync(join(tmpdir(), "vigie-root-"));
+    expect(unitsSetting(root, {})).toBeNull();
+    expect(unitsSetting(root, { VIGIE_UNITS: "D:/hub/units.json" })).toEqual({ file: "D:/hub/units.json", maxHours: 6 });
   });
 
   it("says what the last collection failed to read", async () => {

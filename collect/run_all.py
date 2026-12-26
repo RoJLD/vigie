@@ -104,6 +104,26 @@ def take_lock(lock: Path, now: float) -> bool:
     return True
 
 
+def units_elsewhere(config: Path):
+    """The settings' `inventory.elsewhere`: `{"cmd": [...], "cwd": "..."}`, a command of another tool that computes
+    the units' state and writes its own file. None when it is not set or not a list of words."""
+    try:
+        got = (json.loads(config.read_text(encoding="utf-8")).get("inventory") or {}).get("elsewhere")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if isinstance(got, dict) and isinstance(got.get("cmd"), list) and got["cmd"] and all(
+            isinstance(w, str) for w in got["cmd"]):
+        return {"cmd": got["cmd"], "cwd": got.get("cwd") if isinstance(got.get("cwd"), str) else None}
+    return None
+
+
+def run_elsewhere(elsewhere: dict, timeout: int = 900) -> int:
+    try:
+        return subprocess.run(elsewhere["cmd"], cwd=elsewhere["cwd"], timeout=timeout, shell=False).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+
+
 def write_status(out: Path, status: dict) -> None:
     tmp = out / "collect.json.tmp"
     tmp.write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -126,6 +146,7 @@ def main() -> int:
     out = Path(args[args.index("--out") + 1])
     if not Path(args[args.index("--config") + 1]).exists():
         sys.exit("no settings: copy collect/config.example.json to data/collect.json and fill it in")
+    elsewhere = units_elsewhere(Path(args[args.index("--config") + 1]))
     out.mkdir(parents=True, exist_ok=True)
     lock = out / "collect.lock"
     if not take_lock(lock, time.time()):
@@ -139,6 +160,14 @@ def main() -> int:
                 continue
             name = " ".join(step)
             print(f"--- {name}", flush=True)
+            if step[0] == "inventory_state.py" and elsewhere:
+                # the units' state is computed elsewhere: that command is run in place of this collector, which
+                # stays the fallback when it fails
+                print("    " + " ".join(elsewhere["cmd"]), flush=True)
+                if run_elsewhere(elsewhere) == 0:
+                    status["ran"].append("inventory (elsewhere)")
+                    continue
+                status["failed"].append("inventory (elsewhere)")
             try:
                 code = subprocess.run([sys.executable, str(here / step[0]), *step[1:], *args]).returncode
             except OSError:

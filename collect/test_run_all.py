@@ -66,6 +66,23 @@ class Lock(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["collect.json"])
 
 
+class Elsewhere(unittest.TestCase):
+    def test_the_command_of_another_tool_is_taken_only_as_a_list_of_words(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "c.json"
+            for text, want in (('{"inventory": {"elsewhere": {"cmd": ["tool", "--write"], "cwd": "/x"}}}',
+                                {"cmd": ["tool", "--write"], "cwd": "/x"}),
+                               ('{"inventory": {"elsewhere": {"cmd": "tool --write"}}}', None),
+                               ('{"inventory": {"elsewhere": {"cmd": []}}}', None),
+                               ('{"inventory": {}}', None), ('{', None)):
+                cfg.write_text(text, encoding="utf-8")
+                self.assertEqual(run_all.units_elsewhere(cfg), want, text)
+            self.assertIsNone(run_all.units_elsewhere(Path(d) / "absent.json"))
+
+    def test_a_command_that_cannot_start_is_a_failure_not_a_crash(self):
+        self.assertEqual(run_all.run_elsewhere({"cmd": ["no-such-program-here"], "cwd": None}), 1)
+
+
 class Task(unittest.TestCase):
     def test_what_the_task_runs(self):
         run = schedule.command("C:/py/python.exe", Path("C:/app/collect/run_all.py"))
