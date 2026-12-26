@@ -56,7 +56,9 @@ A reading that is missing is said in the page (Réglages), never guessed.
 
 The state of the units (the Inventaire view) may be computed by another tool that writes the same shape
 (`hub.units/v1`): name its file in `VIGIE_UNITS`, or in `units` of `data/vigie.json`. It is read when it is there and
-less than `units_max_hours` old (6); otherwise the view shows this repository's own `inventory.json`. The
+less than `units_max_hours` old (6); otherwise the view shows this repository's own `inventory.json`. When an
+`index.json` beside it lists that file (`{readings: {name: {file, at, ok}}}`), its date and its `ok` are believed
+over the file's own: a reading whose last run failed is not shown. The
 collection runs that tool's command in place of `inventory_state.py` when `inventory.elsewhere` names one
 (`{"cmd": [...], "cwd": "..."}`), and falls back to it when the command fails.
 
