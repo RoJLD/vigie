@@ -3,6 +3,17 @@
 // with the server off it says so and shows nothing old.
 const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", inventory: "l'inventaire", machine: "la charge de la machine" };
 
+// What went wrong in the last collection, in sentences: empty when nothing did.
+const passAt = (s) => new Date(s).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+function passTrouble(K) {
+  if (!K) return "";
+  const long = new Set(K.too_long || []);
+  const at = (p) => (p.step ? `, pendant ${p.step}` : "");
+  return (K.stopped ? ` La collecte commencée le ${passAt(K.started)} s'est arrêtée avant la fin${at(K)}.` : "") +
+    (K.cut_short ? ` La collecte précédente, commencée le ${passAt(K.cut_short.started)}, s'est arrêtée avant la fin${at(K.cut_short)}.` : "") +
+    ((K.failed || []).length ? ` La dernière collecte a échoué sur : ${K.failed.map((f) => f + (long.has(f) ? " (arrêté, trop long)" : "")).join(", ")}.` : "");
+}
+
 function start(D) {
   D.title = "Vigie";
   const label = Object.fromEntries(D.cats), color = k => `var(--c-${k})`;
@@ -474,7 +485,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       (D.missing || []).map(m => 'le relevé « ' + (FILES[m] || m) + ' » (absent)'),
       old.map(k => 'le relevé « ' + FILES[k] + ' » (vieux de ' + ago(hours(k)) + ')'),
       (D.runners ? D.runners.unread : []).map(u => u.name + ' (machines de CI non lues)'));
-    const K = D.collect, kfail = K && (K.failed || []).length ? ' La dernière collecte a échoué sur : ' + K.failed.join(', ') + '.' : '';
+    const kfail = passTrouble(D.collect);
     document.getElementById('blind').textContent = (blind.length ? 'Ce que Vigie ne voit pas : ' + blind.join(' ; ') + '.' : 'Toutes les sources réglées ont répondu.') + kfail;
     document.getElementById('blind').classList.toggle('warn', !!kfail);
 
@@ -542,10 +553,8 @@ fetch("/api/readings", { cache: "no-store" })
       : "Tous les relevés sont là. Ils sont écrits par les scripts de collecte, jamais par cette app.";
     const K = D.collect;
     if (K) {
-      const at = (s) => new Date(s).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-      where.textContent += K.ended
-        ? ` Dernière collecte terminée le ${at(K.ended)}` + (K.failed.length ? `, en échec sur : ${K.failed.join(", ")}.` : ", sans échec.")
-        : ` Une collecte est en cours depuis le ${at(K.started)}, ou s'est arrêtée avant la fin.`;
+      where.textContent += (K.ended ? ` Dernière collecte terminée le ${passAt(K.ended)}${K.failed.length ? "" : ", sans échec"}.`
+        : K.stopped ? "" : ` Une collecte est en cours depuis le ${passAt(K.started)}.`) + passTrouble(K);
       where.textContent += " Pour la planifier ou l'arrêter : python collect/schedule.py.";
     }
     if (missing.includes("tower")) {

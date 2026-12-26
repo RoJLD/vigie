@@ -106,7 +106,11 @@ python collect/schedule.py --remove   # stop it: the readings stay
 
 The task runs `run_all.py --auto`: the pull requests, the sessions and the rest each time, the three costly readings
 (CI coverage, CI load, security) only once one of them is six hours old. A pass never starts over another one, and a script that failed is named in the page
-(Aujourd'hui and Réglages). Elsewhere than Windows it prints the crontab line and sets nothing.
+(Aujourd'hui and Réglages). A script still running after 45 minutes is stopped, counted as failed, and the next one
+runs; a pass cut short is said too, with the script it was at. The task opens no window (`collect/windowless.py`) and
+its result is the pass's own: 0, 1 when a script failed, 3 when another pass was running. What the last pass printed is
+in `data/collect.log`. A task set before this keeps its old command, which always reads as a success: run
+`--apply` once more. Elsewhere than Windows it prints the crontab line and sets nothing.
 
 ## What never enters this repo
 

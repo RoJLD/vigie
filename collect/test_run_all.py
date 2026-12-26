@@ -1,6 +1,8 @@
 """The rules of run_all.py and schedule.py: which scripts a pass runs, one pass at a time, what a task runs."""
 
+import json
 import os
+import sys
 import tempfile
 import time
 import unittest
@@ -8,6 +10,7 @@ from pathlib import Path
 
 import run_all
 import schedule
+import windowless
 
 
 class Steps(unittest.TestCase):
@@ -66,6 +69,42 @@ class Lock(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["collect.json"])
 
 
+class Limits(unittest.TestCase):
+    def test_a_step_gives_its_code_and_one_that_hangs_is_stopped_with_what_it_started(self):
+        self.assertEqual(run_all.run_step([sys.executable, "-c", "raise SystemExit(4)"], 60), (4, False))
+        self.assertEqual(run_all.run_step(["no-such-program-here"], 60), (1, False))
+        with tempfile.TemporaryDirectory() as d:
+            pid = Path(d) / "pid"
+            hang = ("import pathlib, subprocess, sys, time\n"
+                    "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+                    "pathlib.Path(sys.argv[1]).write_text(str(p.pid))\ntime.sleep(120)")
+            started = time.time()
+            self.assertEqual(run_all.run_step([sys.executable, "-c", hang, str(pid)], 8), (1, True))
+            self.assertLess(time.time() - started, 90)
+            child = int(pid.read_text())
+            for _ in range(50):
+                if not run_all.alive(child):
+                    break
+                time.sleep(0.2)
+            if os.name == "nt":                                 # elsewhere a dead child may wait for its reaper
+                self.assertFalse(run_all.alive(child))
+
+    def test_every_step_at_its_limit_ends_before_the_lock_dies(self):
+        with tempfile.TemporaryDirectory() as d:
+            steps = len(run_all.steps_of("full", Path(d), time.time()))
+            self.assertLess(steps * run_all.STEP_MINUTES + 15, run_all.LOCK_MAX_HOURS * 60)
+
+    def test_the_next_pass_says_where_the_last_one_was_cut_short(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            self.assertIsNone(run_all.cut_short(out))
+            for status, want in (({"started": "a", "ended": None, "step": "tower.py"}, {"started": "a", "step": "tower.py"}),
+                                 ({"started": "a", "ended": None}, {"started": "a", "step": None}),
+                                 ({"started": "a", "ended": "b"}, None), ([], None)):
+                (out / "collect.json").write_text(json.dumps(status), encoding="utf-8")
+                self.assertEqual(run_all.cut_short(out), want, status)
+
+
 class Elsewhere(unittest.TestCase):
     def test_the_command_of_another_tool_is_taken_only_as_a_list_of_words(self):
         with tempfile.TemporaryDirectory() as d:
@@ -85,11 +124,23 @@ class Elsewhere(unittest.TestCase):
 
 class Task(unittest.TestCase):
     def test_what_the_task_runs(self):
-        run = schedule.command("C:/py/python.exe", Path("C:/app/collect/run_all.py"))
-        self.assertTrue(run.startswith("conhost.exe --headless ") and run.endswith(" --auto"))
+        run = schedule.command("C:/py/pythonw.exe", Path("C:/app/collect/windowless.py"))
+        self.assertNotIn("conhost", run)                        # it answers 0 whatever the pass answered
+        self.assertTrue(run.startswith('"C:/py/pythonw.exe" ') and run.endswith('windowless.py"'))
         args = schedule.create_args("T", 2, run)
         self.assertEqual(args[:8], ["schtasks", "/Create", "/TN", "T", "/SC", "HOURLY", "/MO", "2"])
         self.assertEqual(args[-2:], [run, "/F"])
+
+    def test_the_two_pythons(self):
+        self.assertEqual(Path(schedule.windowless_python("py/python.exe")), Path("py/pythonw.exe"))
+        self.assertEqual(Path(windowless.console_python("py/pythonw.exe")), Path("py/python.exe"))
+        self.assertEqual(windowless.console_python("python3"), "python3")
+
+    def test_the_launcher_gives_the_exit_code_and_keeps_what_was_printed(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "data" / "collect.log"
+            code = windowless.run([sys.executable, "-c", "import sys; print('why'); sys.exit(3)"], log)
+            self.assertEqual((code, log.read_text(encoding="utf-8").strip()), (3, "why"))
 
     def test_the_crontab_line(self):
         self.assertTrue(schedule.cron_line(1, "python3", Path("/a/run_all.py")).startswith("7 * * * * "))

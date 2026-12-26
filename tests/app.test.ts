@@ -155,8 +155,19 @@ describe("app", () => {
 
   it("says what the last collection failed to read", async () => {
     const body = await read({ collect: { started: "a", ended: "b", mode: "auto", ran: ["tower.py"], failed: ["tower.py"] } });
-    expect(body.collect).toEqual({ started: "a", ended: "b", mode: "auto", failed: ["tower.py"] });
+    expect(body.collect).toEqual({ started: "a", ended: "b", mode: "auto", step: null, failed: ["tower.py"], too_long: [], stopped: false, cut_short: null });
     expect((await read({})).collect).toBeNull();
+  });
+
+  it("tells a collection cut short from one still running", async () => {
+    const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+    const pass = async (more: object) => (await read({ collect: { started: ago(300), ended: null, mode: "auto", ran: [], failed: [], step_minutes: 45, ...more } })).collect;
+    expect(await pass({ step: "tower.py", step_started: ago(5) })).toMatchObject({ stopped: false, step: "tower.py" }); // long, but moving
+    expect((await pass({ step: "tower.py", step_started: ago(70) })).stopped).toBe(true);
+    expect((await pass({})).stopped).toBe(true); // written before the steps were
+    const next = await pass({ step_started: ago(1), cut_short: { started: "a", step: "tower.py", raw: "no" }, too_long: ["tower.py"] });
+    expect(next.cut_short).toEqual({ started: "a", step: "tower.py" });
+    expect(next.too_long).toEqual(["tower.py"]);
   });
 
   it("treats a file a collector is still writing as missing", async () => {

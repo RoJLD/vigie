@@ -192,10 +192,23 @@ function machine(m: Json | null): Json | null {
   };
 }
 
-// The last pass of the collectors (run_all.py): when, and which scripts failed. Not a reading: its absence is not said.
-function collect(c: Json | null): Json | null {
+// The last pass of the collectors (run_all.py): when, which scripts failed or were stopped for taking too long, and
+// whether it was cut short. Not a reading: its absence is not said. A pass writes the script it is at, and stops one
+// past its limit: with no end written and a script begun well past that limit, no pass is running any more.
+const STEP_MINUTES = 45;
+const GRACE_MINUTES = 20; // the command of another tool runs before its own collector, 15 minutes at most
+function collect(c: Json | null, now = Date.now()): Json | null {
   if (!c) return null;
-  return { ...pick(c, ["started", "ended", "mode"]), failed: Array.isArray(c.failed) ? c.failed.map(String) : [] };
+  const since = Date.parse(String(c.step_started ?? c.started));
+  const limit = (Number(c.step_minutes) || STEP_MINUTES) + GRACE_MINUTES;
+  const names = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
+  return {
+    ...pick(c, ["started", "ended", "mode", "step"]),
+    failed: names(c.failed),
+    too_long: names(c.too_long),
+    stopped: !c.ended && now - since > limit * 60_000,
+    cut_short: c.cut_short ? pick(c.cut_short as Json, ["started", "step"]) : null,
+  };
 }
 
 // The state of the units computed elsewhere (a hub's `hub.units/v1`, the same shape as vigie.inventory/v1): where its

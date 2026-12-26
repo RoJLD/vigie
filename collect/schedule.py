@@ -7,7 +7,8 @@
 
 The task belongs to whoever runs this, runs only while they are signed in, and has no window. It runs the
 run_all.py beside this file, so it follows this checkout. A pass never starts over another one (run_all.py's lock),
-and what a pass failed to read is written in collect.json, which the app shows.
+and what a pass failed to read is written in collect.json, which the app shows. The task's own result is the pass's
+exit code (windowless.py): 0, 1 when a script failed, 3 when another pass was running.
 On Windows the task is made with schtasks. Elsewhere this prints the crontab line to add and changes nothing.
 """
 
@@ -23,9 +24,16 @@ NAME = "Vigie collecte"
 MINUTE = 7      # past the hour: not the minute every other schedule picks
 
 
-def command(python: str, script: Path) -> str:
-    """What the task runs. conhost --headless: neither python nor what it starts opens a console window."""
-    return f'conhost.exe --headless "{python}" "{script}" --auto'
+def windowless_python(python: str) -> str:
+    """The pythonw.exe beside a python.exe."""
+    p = Path(python)
+    return str(p.with_name("pythonw.exe")) if p.name.lower() == "python.exe" else python
+
+
+def command(python: str, launcher: Path) -> str:
+    """What the task runs: windowless.py, so that no console window opens and a pass that failed is not read as a
+    success (conhost --headless hides the window too, but always answers 0)."""
+    return f'"{python}" "{launcher}"'
 
 
 def create_args(name: str, every: int, run: str) -> list[str]:
@@ -59,7 +67,11 @@ def main() -> int:
         print("not Windows: nothing is set here. The crontab line to add yourself (crontab -e):\n  "
               + cron_line(args.every, sys.executable, script))
         return 0
-    run = command(sys.executable, script)
+    python = windowless_python(sys.executable)
+    if not args.remove and not Path(python).exists():
+        print(f"refused: no {python}. This Python cannot run a task without a window")
+        return 2
+    run = command(python, script.with_name("windowless.py"))
     there = call(["schtasks", "/Query", "/TN", NAME, "/FO", "LIST"])
     print(f"task     {NAME}: {'there' if there[0] == 0 else 'not there'}")
     if args.remove:

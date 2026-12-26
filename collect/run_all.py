@@ -15,17 +15,22 @@ A script that fails is said and the others still run: the app shows what there i
 
 One pass at a time: a pass that finds another one running leaves at once (exit 3), however long that one takes. Each pass writes collect.json
 beside the readings, its start, its end and what failed, so that the app can say a collection went wrong.
+A script still running after STEP_MINUTES is stopped with what it started, counted as failed, and the next one runs.
+The script under way is written too: a pass cut short (the computer switched off, the pass stopped) is told apart
+from one still running, and the next pass keeps where it stopped.
 """
 
 import datetime as dt
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 SLOW_HOURS = 6        # --auto: the CI load and the security posture are read again once older than this
+STEP_MINUTES = 45     # one script; every script at its limit still ends before LOCK_MAX_HOURS
 LOCK_HOURS = 2        # a lock whose pass cannot be asked whether it lives is dead once older than this
 LOCK_MAX_HOURS = 12   # and no pass lives longer than this, whatever answers for its process id
 SLOW = ["runner_load.py", "security_posture.py"]
@@ -124,6 +129,44 @@ def run_elsewhere(elsewhere: dict, timeout: int = 900) -> int:
         return 1
 
 
+def stop_tree(p: subprocess.Popen) -> None:
+    """Stops a script this pass started, and what that script started."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=60, shell=False)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    p.kill()
+
+
+def run_step(cmd: list[str], seconds: float) -> tuple[int, bool]:
+    """The script's exit code, and whether it was stopped for taking too long."""
+    try:
+        p = subprocess.Popen(cmd, shell=False, start_new_session=os.name != "nt")
+    except OSError:
+        return 1, False
+    try:
+        return p.wait(timeout=seconds), False
+    except subprocess.TimeoutExpired:
+        stop_tree(p)
+        p.wait()
+        return 1, True
+
+
+def cut_short(out: Path) -> dict | None:
+    """Where the pass before this one stopped, when it never wrote its end. Asked once this pass holds the lock: no
+    other one is running."""
+    try:
+        last = json.loads((out / "collect.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(last, dict) or last.get("ended") or not last.get("started"):
+        return None
+    return {"started": last["started"], "step": last.get("step")}
+
+
 def write_status(out: Path, status: dict) -> None:
     tmp = out / "collect.json.tmp"
     tmp.write_text(json.dumps(status, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -152,7 +195,8 @@ def main() -> int:
     if not take_lock(lock, time.time()):
         print("another collection is running (collect.lock): nothing done")
         return 3
-    status = {"started": stamp(), "ended": None, "mode": mode, "ran": [], "failed": []}
+    status = {"started": stamp(), "ended": None, "mode": mode, "ran": [], "failed": [], "too_long": [],
+              "step": None, "step_started": None, "step_minutes": STEP_MINUTES, "cut_short": cut_short(out)}
     try:
         write_status(out, status)
         for step in steps_of(mode, out, time.time()):
@@ -160,6 +204,8 @@ def main() -> int:
                 continue
             name = " ".join(step)
             print(f"--- {name}", flush=True)
+            status["step"], status["step_started"] = name, stamp()
+            write_status(out, status)
             if step[0] == "inventory_state.py" and elsewhere:
                 # the units' state is computed elsewhere: that command is run in place of this collector, which
                 # stays the fallback when it fails
@@ -168,13 +214,14 @@ def main() -> int:
                     status["ran"].append("inventory (elsewhere)")
                     continue
                 status["failed"].append("inventory (elsewhere)")
-            try:
-                code = subprocess.run([sys.executable, str(here / step[0]), *step[1:], *args]).returncode
-            except OSError:
-                code = 1
+            code, too_long = run_step([sys.executable, str(here / step[0]), *step[1:], *args], STEP_MINUTES * 60)
+            if too_long:
+                print(f"    stopped after {STEP_MINUTES} minutes", flush=True)
+                status["too_long"].append(name)
             status["ran"].append(name)
             if code:
                 status["failed"].append(name)
+        status["step"] = status["step_started"] = None
         status["ended"] = stamp()
         write_status(out, status)
     finally:
