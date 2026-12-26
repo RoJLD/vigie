@@ -59,7 +59,7 @@ KINDS = [("test", "Tests"), ("lint", "Lint et types"), ("security", "Sécurité"
 
 # The order is the sorting rule of the page: worst first.
 VERDICTS = [
-    ("phantom", "Fantôme : lancée, aucune étape exécutée"),
+    ("phantom", "Refusée : lancée, aucune étape exécutée"),
     ("none", "Aucune vérification"),
     ("declared", "Déclarée, jamais vue tourner"),
     ("stale", "A tourné, mais plus récemment"),

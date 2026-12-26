@@ -1,0 +1,64 @@
+"""The rules of run_all.py and schedule.py: which scripts a pass runs, one pass at a time, what a task runs."""
+
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+import run_all
+import schedule
+
+
+class Steps(unittest.TestCase):
+    def names(self, mode, out):
+        return [s[0] for s in run_all.steps_of(mode, Path(out), time.time())]
+
+    def test_fast_leaves_the_slow_ones_and_full_runs_them(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertNotIn("security_posture.py", self.names("fast", d))
+            self.assertEqual(self.names("full", d)[-3:], ["runner_load.py", "security_posture.py", "tower.py"])
+            self.assertLess(self.names("full", d).index("tower.py"), self.names("full", d).index("sessions.py"))
+
+    def test_auto_reads_the_slow_ones_only_when_they_are_old_or_missing(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("security_posture.py", self.names("auto", d))          # missing
+            for name in ("runners.json", "security.json"):
+                (Path(d) / name).write_text("{}", encoding="utf-8")
+            self.assertNotIn("security_posture.py", self.names("auto", d))       # fresh
+            old = time.time() - (run_all.SLOW_HOURS + 1) * 3600
+            os.utime(Path(d) / "security.json", (old, old))
+            self.assertIn("runner_load.py", self.names("auto", d))               # one is old: both are read
+
+
+class Lock(unittest.TestCase):
+    def test_one_pass_at_a_time_and_a_dead_pass_gives_way(self):
+        with tempfile.TemporaryDirectory() as d:
+            lock, now = Path(d) / "collect.lock", time.time()
+            self.assertTrue(run_all.take_lock(lock, now))
+            self.assertFalse(run_all.take_lock(lock, now))
+            old = now - (run_all.LOCK_HOURS + 1) * 3600
+            os.utime(lock, (old, old))
+            self.assertTrue(run_all.take_lock(lock, now))
+
+    def test_the_status_is_written_whole(self):
+        with tempfile.TemporaryDirectory() as d:
+            run_all.write_status(Path(d), {"started": "x", "failed": ["tower.py"]})
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()), ["collect.json"])
+
+
+class Task(unittest.TestCase):
+    def test_what_the_task_runs(self):
+        run = schedule.command("C:/py/python.exe", Path("C:/app/collect/run_all.py"))
+        self.assertTrue(run.startswith("conhost.exe --headless ") and run.endswith(" --auto"))
+        args = schedule.create_args("T", 2, run)
+        self.assertEqual(args[:8], ["schtasks", "/Create", "/TN", "T", "/SC", "HOURLY", "/MO", "2"])
+        self.assertEqual(args[-2:], [run, "/F"])
+
+    def test_the_crontab_line(self):
+        self.assertTrue(schedule.cron_line(1, "python3", Path("/a/run_all.py")).startswith("7 * * * * "))
+        self.assertIn(" */3 * * * ", schedule.cron_line(3, "python3", Path("/a/run_all.py")))
+
+
+if __name__ == "__main__":
+    unittest.main()

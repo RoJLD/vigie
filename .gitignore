@@ -44,3 +44,6 @@ collect/config.json
 
 # Drawn at the installation
 /web/icons/
+
+# Laid by the kit for whoever tracks their work with the brain: this repository holds none of those files
+/boundary.yaml

@@ -92,8 +92,8 @@ const el = (t, a = {}, ...kids) => { const e = document.createElement(t);
   e.append(...kids.filter(k => k != null)); return e; };
 const days = n => n == null ? "" : n < 1 ? "aujourd'hui" : `il y a ${String(n).replace(".", ",")} j`;
 const color = k => `var(--v-${k})`;
-const CELL = { runs: "tourne", phantom: "fantôme", declared: "déclaré", none: "·" };
-const STATE = { ok: "vert", red: "rouge", phantom: "fantôme", running: "en cours", never: "jamais", unread: "non lu" };
+const CELL = { runs: "tourne", phantom: "refusée", declared: "déclaré", none: "·" };
+const STATE = { ok: "vert", red: "rouge", phantom: "refusée", running: "en cours", never: "jamais", unread: "non lu" };
 let filter = null;
 
 document.getElementById("title").textContent = D.title;
@@ -147,7 +147,7 @@ function grid() {
 
 document.getElementById("how").textContent =
   `« Tourne » : un workflow de cette nature a exécuté au moins une étape dans les ${D.settings.fresh_days} derniers jours, qu'il ait fini vert ou rouge. ` +
-  `« Fantôme » : l’hébergeur a marqué un échec en moins de ${D.settings.phantom_seconds} secondes sans exécuter une seule étape, donc rien n'a été vérifié. ` +
+  `« Refusée » : l’hébergeur a marqué un échec en moins de ${D.settings.phantom_seconds} secondes sans exécuter une seule étape, donc rien n'a été vérifié. ` +
   `« Déclaré » : le fichier existe, aucune exécution lue. La nature d'un workflow est devinée par mots-clés dans son fichier ; les statuts lus sont ceux de la branche par défaut.`;
 document.getElementById("sources").replaceChildren(...D.sources.flatMap(s => [el("span", { text: `${s.name} : ${s.count} dépôt(s)` }), s.error ? el("span", { class: "warn", text: ` (${s.error})` }) : null, el("span", { text: " · " })]).filter(Boolean).slice(0, -1));
 strip(); grid();

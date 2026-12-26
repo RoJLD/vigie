@@ -28,7 +28,22 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies"]);
+  });
+
+  it("gives the sessions and the queue cut down, without a session's ids", async () => {
+    const sessions = {
+      at: "x", states: [["running", "Travaille"]], bands: [["week", "Cette semaine"]], settings: { per_repo: 3 }, errors: [], counts: { live: 1 },
+      sessions: [{ title: "Fix the door", name: "door", key: "local_1234", state: "running", live: true, quiet_min: 2, prs: [{ repo: "me/app", number: 3, url: "u" }], repos: ["me/app"], items: ["wi-door"] }],
+      repos: [{ repo: "me/app", sessions: ["Fix the door"], n: 1, prs: 1, over: false }], shared: [],
+      queue: { total: 1, kinds: { action: 1 }, bands: { week: 1 }, frees: 2, projects: [{ project: "p", n: 1, soon: 1 }], top: [{ id: "ddr-1", project: "p", kind: "action", title: "Sign it", age_days: 3, unblocks: 2, band: "week", how: "a command" }] },
+    };
+    const body = await read({ sessions });
+    expect(JSON.stringify(body)).not.toContain("local_1234");
+    expect(JSON.stringify(body)).not.toContain("a command");
+    expect(body.sessions.sessions[0].title).toBe("Fix the door");
+    expect(body.sessions.queue.top).toEqual([{ project: "p", kind: "action", title: "Sign it", age_days: 3, unblocks: 2, band: "week" }]);
+    expect((await read({ sessions: { at: "x", sessions: null, queue: null, errors: ["non lu"] } })).sessions.sessions).toBeNull();
   });
 
   it("never lets the page or a proxy keep the readings", async () => {
@@ -76,6 +91,12 @@ describe("app", () => {
     const a = await read({ release_train: { at: "x", states: [], untagged: 48, pins: [], wagons: [] } });
     const b = await read({ release_train: { at: "x", states: [], untagged: ["r1", "r2"], pins: [], wagons: [] } });
     expect([a.train.untagged, b.train.untagged]).toEqual([48, 2]);
+  });
+
+  it("says what the last collection failed to read", async () => {
+    const body = await read({ collect: { started: "a", ended: "b", mode: "auto", ran: ["tower.py"], failed: ["tower.py"] } });
+    expect(body.collect).toEqual({ started: "a", ended: "b", mode: "auto", failed: ["tower.py"] });
+    expect((await read({})).collect).toBeNull();
   });
 
   it("treats a file a collector is still writing as missing", async () => {

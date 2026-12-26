@@ -262,7 +262,7 @@ function render() {
     const vs = C.verdicts.filter(([k]) => vc[k]);
     document.getElementById('covbar').innerHTML = vs.map(([k, l]) => `<span style="flex:${vc[k]};background:var(--v-${k})" title="${esc(l)} : ${vc[k]}"></span>`).join('');
     document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i style="background:var(--v-${k})"></i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
-    const word = {runs: 'tourne', phantom: 'fantôme', declared: 'déclarée', none: '·'};
+    const word = {runs: 'tourne', phantom: 'refusée', declared: 'déclarée', none: '·'};
     document.getElementById('covgrid').innerHTML = '<tr><th>Dépôt</th>' + C.kinds.map(([, l]) => `<th>${esc(l)}</th>`).join('') + '<th style="text-align:left">Pourquoi</th></tr>' +
       C.repos.map(r => `<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;background:var(--v-${r.verdict})"></i><a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
         C.kinds.map(([k]) => `<td><span class="kc ${esc(r.kinds[k])}">${word[r.kinds[k]] || esc(r.kinds[k])}</span></td>`).join('') + `<td class="why">${esc(r.why)}</td></tr>`).join('');

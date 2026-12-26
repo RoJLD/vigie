@@ -27,7 +27,9 @@
   </section>
 
   <section data-v="aujourd-hui">
+    <a class="pipe mini" id="homepipe" href="#flux" title="Du code écrit au code qui tourne : voir le flux" style="margin-bottom:16px;text-decoration:none;color:inherit"></a>
     <div class="cards" id="home"></div>
+    <p class="meta" id="blind" style="margin:14px 2px 0"></p>
   </section>
   <section data-v="flux">
     <div class="panel" style="margin-bottom:20px">
@@ -65,6 +67,7 @@
     <h2>Ce que la CI vérifie vraiment, dépôt par dépôt</h2>
     <div class="bar" id="covbar"></div>
     <div class="legend" id="covlegend"></div>
+    <div id="covcommon" style="margin:12px 0 4px"></div>
     <div class="scroll" style="margin-top:14px"><table id="covgrid"></table></div>
   </section>
   <section data-v="ci" class="panel" id="run-panel" hidden>
@@ -72,6 +75,33 @@
     <div id="runhead" style="display:flex;flex-wrap:wrap;gap:8px 28px;align-items:flex-end"></div>
     <div class="scroll" style="margin-top:14px"><table id="rungrid"></table></div>
     <p class="meta" id="runmeta" style="margin:12px 0 0"></p>
+  </section>
+  <section data-v="dependances" class="panel" id="dep-panel" hidden>
+    <h2 id="dephead">Qui attend la prochaine release</h2>
+    <p id="depsay" style="margin:0 0 12px;font-size:15px"></p>
+    <div class="legend" id="deplegend" style="margin-top:0"></div>
+    <div id="depgraph" style="margin-top:8px"></div>
+    <div id="deplinks"></div>
+    <p class="meta" id="depmeta" style="margin:10px 0 0"></p>
+  </section>
+  <section data-v="sessions" id="ses-panel" hidden>
+    <div class="panel" style="margin-bottom:20px">
+      <h2>Qui travaille en ce moment</h2>
+      <div id="seshead" style="display:flex;flex-wrap:wrap;gap:14px 36px;margin-bottom:14px"></div>
+      <div class="gridwrap"><table id="sesgrid"></table></div>
+      <p class="meta" id="sesmeta" style="margin:10px 0 0"></p>
+    </div>
+    <div class="panel" style="margin-bottom:20px">
+      <h2>Où les sessions s'empilent</h2>
+      <div id="sesrepos"></div>
+      <div id="sesshared"></div>
+    </div>
+    <div class="panel">
+      <h2>Ce qui t'attend, le plus libérateur d'abord</h2>
+      <div class="legend" id="queuelegend" style="margin-top:0"></div>
+      <div id="queue"></div>
+      <p class="meta" id="queuemeta" style="margin:10px 0 0"></p>
+    </div>
   </section>
   <section data-v="exploitation" class="panel" id="ops-panel" hidden>
     <h2 id="opshead">Fusionné, appliqué, sauvegardé</h2>

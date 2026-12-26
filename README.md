@@ -15,8 +15,10 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 |---|---|
 | Aujourd'hui | What waits for me, what can go now, what is wrong |
 | Flux | From written code to running code, stage by stage, then repo by repo (sorted, filtered: made for many repos) |
+| Sessions | Who works on what right now, which repository the agents crowd, what waits on the owner and frees the most |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
 | Releases | The release train: who waits for a tag, who is late, the pins |
+| Dépendances | Which projects really wait on a provider's next release, and which can go on without it |
 | CI | What the CI really checks per repo, and its load over 7 days |
 | Sécurité | The protections in place per repo, against the owner's security matrix |
 | Exploitation | Merged but applied here? Backups, the cluster, the open alerts |
@@ -41,8 +43,8 @@ pnpm test; pnpm typecheck; pnpm lint
 
 ## Where the readings come from
 
-Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json` and `ops.json`
-in one folder, the first of:
+Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json`, `ops.json`,
+`sessions.json` and `dependencies.json` in one folder, the first of:
 
 1. the environment variable `VIGIE_READINGS`;
 2. `readings` in `data/vigie.json` (this machine's setting; `data/` is out of git);
@@ -75,11 +77,25 @@ are described in `docs/collect/` (one file per collector) and, for the pull requ
 | `ci_unusable[]` | `{match, reason}`: repos whose CI result means nothing today. |
 | `shared_files[]` | globs of files every pull request writes: they do not make two pull requests overlap. |
 
-`collect/release_impact.py` answers one more question from the command line: which contracts of a provider a release
-changes, and which consumers call them.
+`collect/release_impact.py` answers one more question from the command line, for any range of tags: which contracts
+of a provider a release changes, and which consumers call them. `collect/dependencies.py` writes that answer for the
+release to come as a reading, which the Dépendances view draws; `dependencies.links` in the settings adds the links
+no file says (`[{"from": "kit", "to": "an-app", "why": "installs it"}]`).
 
 Not done yet: the Forgejo and GitLab adapters are written from their API documentation and have not run against a
-live server; nothing runs the collection on a schedule.
+live server.
+
+### On a schedule
+
+```powershell
+python collect/schedule.py            # the plan: what would be set, what is there now
+python collect/schedule.py --apply    # every hour, on this machine, while you are signed in
+python collect/schedule.py --remove   # stop it: the readings stay
+```
+
+The task runs `run_all.py --auto`: the fast readings each time, the two slow ones (CI load, security) only once
+they are six hours old. A pass never starts over another one, and a script that failed is named in the page
+(Aujourd'hui and Réglages). Elsewhere than Windows it prints the crontab line and sets nothing.
 
 ## What never enters this repo
 

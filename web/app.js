@@ -1,7 +1,7 @@
 // Vigie's page: one read of its own server (/api/readings: what the collectors left as files), drawn as views.
 // Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
 // with the server off it says so and shows nothing old.
-const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation" };
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances" };
 
 function start(D) {
   D.title = "Vigie";
@@ -109,18 +109,108 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       document.getElementById('matmeta').textContent = S.matrix_error ? 'Comparaison non faite : ' + S.matrix_error : M.length ? '' : 'Comparaison non faite : aucune matrice configurée.';
     }
 
+    // dependencies: the provider on the left, each project on the right, the link as thick as the commands it calls
+    const G = D.dependencies;
+    document.getElementById('dep-panel').hidden = !G;
+    if (G) {
+      const gc = {removed: '--v-phantom', changed: '--c-hold', safe: '--v-verified', none: '--c-draft', missing: '--c-draft'};
+      const cs = G.consumers || [], cn = G.counts || {};
+      const wait = (cn.removed || 0) + (cn.changed || 0);
+      document.getElementById('dephead').textContent = 'Qui attend la prochaine release' + (G.provider ? ' de ' + G.provider : '');
+      document.getElementById('depsay').textContent = G.error ? 'Non calculé : ' + G.error
+        : wait ? `${wait} projet${wait > 1 ? 's' : ''} sur ${cs.length} attend${wait > 1 ? 'ent' : ''} vraiment cette release : une commande qu’${wait > 1 ? 'ils appellent' : 'il appelle'} change. Les ${cs.length - wait} autres peuvent avancer sans elle.`
+        : `Aucun des ${cs.length} projets n’attend cette release : aucune commande qu’ils appellent ne change. Tous peuvent avancer sans elle.`;
+      document.getElementById('deplegend').innerHTML = (G.states || []).filter(([k]) => cn[k]).map(([k, l]) =>
+        `<span class="chip" style="cursor:default"><i style="background:var(${gc[k]})"></i>${esc(l)} <span class="num">${esc(cn[k])}</span></span>`).join('');
+      const row = 34, top = 14, H = Math.max(120, top * 2 + cs.length * row), W = 800, x0 = 200, x1 = 500, mid = H / 2;
+      const rmax = Math.max(1, ...cs.map(c => c.reads || 0));
+      document.getElementById('depgraph').innerHTML = cs.length ? `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Le fournisseur et les projets qui l’appellent" style="width:100%;max-width:${W}px;height:auto;font:13px var(--sans)">` +
+        cs.map((c, i) => { const y = top + i * row + row / 2, w = c.reads ? 1.5 + 9 * Math.sqrt(c.reads / rmax) : 1;
+          return `<path d="M${x0},${mid} C${(x0 + x1) / 2},${mid} ${(x0 + x1) / 2},${y} ${x1},${y}" fill="none" stroke="var(${gc[c.state] || '--line'})" stroke-width="${w.toFixed(1)}" ${c.reads ? '' : 'stroke-dasharray="3 5"'} opacity="${c.reads ? .8 : .45}"><title>${esc(c.name)} : ${esc(c.reads || 0)} commandes appelées</title></path>` +
+            `<circle cx="${x1}" cy="${y}" r="5" fill="var(${gc[c.state] || '--line'})"/>` +
+            `<text x="${x1 + 12}" y="${y + 4}" fill="var(--ink)">${esc(c.name)}</text>` +
+            `<text x="${W - 4}" y="${y + 4}" text-anchor="end" fill="var(--muted)" style="font:12px var(--mono)">${c.state === 'missing' ? 'absent' : esc(c.reads || 0) + ' cmd'}</text>`; }).join('') +
+        `<rect x="14" y="${mid - 22}" width="${x0 - 14}" height="44" rx="6" fill="var(--panel)" stroke="var(--ink)"/>` +
+        `<text x="${(x0 + 14) / 2}" y="${mid - 2}" text-anchor="middle" fill="var(--ink)" style="font-weight:600">${esc(G.provider)}</text>` +
+        `<text x="${(x0 + 14) / 2}" y="${mid + 14}" text-anchor="middle" fill="var(--muted)" style="font:11px var(--mono)">${esc(G.range)}</text></svg>` : '';
+      const hit = cs.filter(c => c.state === 'removed' || c.state === 'changed');
+      document.getElementById('deplinks').innerHTML = hit.map(c =>
+        `<div class="oline" style="border-left-color:var(${gc[c.state]})"><b>${esc(c.name)}</b><br><span class="meta">` +
+        [c.removed.length ? 'retirées : ' + c.removed.map(esc).join(', ') : '', c.changed.length ? 'changent : ' + c.changed.map(esc).join(', ') : ''].filter(Boolean).join(' ; ') + '</span></div>').join('') +
+        ((G.links || []).length ? '<h3 class="sub">Liens déclarés à la main</h3>' + G.links.map(l =>
+          `<div class="oline"><b>${esc(l.from)}</b> → <b>${esc(l.to)}</b>${l.why ? `<br><span class="meta">${esc(l.why)}</span>` : ''}</div>`).join('') : '');
+      const k = G.contracts || {};
+      document.getElementById('depmeta').textContent = G.error ? '' :
+        `${G.files} fichiers changent sur ${G.range} ; sorties de commande : ${k.cli_changed || 0} changées, ${k.cli_new || 0} nouvelles, ${k.cli_removed || 0} retirées ; formats : ${k.other_changed || 0} changés, à regarder à la main. ` +
+        'L’épaisseur d’un lien suit le nombre de commandes appelées ; un pointillé, aucun appel trouvé. Lu dans git, sur cette machine, sans rien télécharger.';
+    }
+
+    // sessions in parallel, and the owner's queue: what the engine says, kept and sorted by the collector
+    const X = D.sessions;
+    document.getElementById('ses-panel').hidden = !X;
+    if (X) {
+      const big = (v, l, c) => `<div><div class="num" style="font-size:24px;font-weight:500;line-height:1.1${c ? ';color:var(' + c + ')' : ''}">${esc(v)}</div><div class="meta">${esc(l)}</div></div>`;
+      const sl = Object.fromEntries(X.states || []), sc = {running: '--c-free', idle: '--c-hold', stale: '--c-draft'};
+      const quiet = m => m == null ? '·' : m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' j';
+      const gone = s => (s.prs || []).filter(p => p.open === false).length;
+      const cn = X.counts || {}, all = X.sessions || [], full = all.filter(s => s.live && s.ctx_pct >= 80).length;
+      document.getElementById('seshead').innerHTML = X.sessions === null ? '' :
+        big(cn.live || 0, 'sessions vivantes') + big(cn.running || 0, 'travaillent', '--c-free') + big(cn.blocked || 0, 'se disent bloquées', cn.blocked ? '--c-conflict' : '') +
+        big(full, 'à plus de 80 % de leur contexte', full ? '--c-hold' : '') + big(cn.stale || 0, 'silencieuses');
+      document.getElementById('sesgrid').innerHTML = X.sessions === null ? '' :
+        '<tr><th style="text-align:left">Session</th><th>État</th><th>Silence</th><th>Contexte</th><th style="text-align:left">Ce qu’elle tient</th></tr>' +
+        all.map(s => `<tr${s.live ? '' : ' class="dim"'}><td style="text-align:left;white-space:normal;min-width:220px">${esc(s.title || '(sans titre)')}` +
+          (s.parent ? `<br><span class="meta">lancée par ${esc(s.parent)}</span>` : '') + `</td>` +
+          `<td><span class="state" style="color:var(${s.blocked ? '--c-conflict' : sc[s.state] || '--muted'})">${esc(s.blocked ? 'Bloquée' : sl[s.state] || s.state)}</span></td>` +
+          `<td class="num">${esc(quiet(s.quiet_min))}</td>` +
+          `<td class="num">${s.ctx_pct == null ? '·' : `<span style="color:var(${s.ctx_pct >= 80 ? '--c-hold' : '--muted'})">${esc(Math.round(s.ctx_pct))} %</span>`}</td>` +
+          `<td style="text-align:left;white-space:normal;font-size:12.5px">` +
+          (s.prs || []).filter(p => p.open !== false).map(p => `<a class="tag" href="${href(p.url)}">${esc(short(p.repo))}#${esc(p.number)}</a>`).join('') +
+          (gone(s) ? `<span class="tag item">${esc(gone(s))} PR fusionnée${gone(s) > 1 ? 's' : ''} ou fermée${gone(s) > 1 ? 's' : ''}</span>` : '') +
+          ((s.items || []).length ? `<span class="tag item" title="${esc(s.items.join('\n'))}">${esc(s.items.length)} item${s.items.length > 1 ? 's' : ''}</span>` : '') + `</td></tr>`).join('');
+      document.getElementById('sesmeta').textContent = (X.errors || []).join(' · ') ||
+        `Vivante : a bougé depuis moins de ${Math.round(((X.settings || {}).live_minutes || 0) / 60)} h et n'a pas terminé. ${cn.ended || 0} terminées ne sont pas listées.`;
+      const cap = (X.settings || {}).per_repo || 0, rmax = Math.max(cap, 1, ...(X.repos || []).map(r => r.n));
+      document.getElementById('sesrepos').innerHTML = (X.repos || []).length ? (X.repos || []).map(r =>
+        `<div class="pile"><span class="repo">${esc(short(r.repo))}</span><span class="track"><b style="width:${Math.round(100 * r.n / rmax)}%;background:var(${r.over ? '--c-conflict' : '--accent'})"></b>` +
+        (cap ? `<i style="left:${Math.round(100 * cap / rmax)}%" title="plafond : ${esc(cap)} sessions"></i>` : '') + `</span>` +
+        `<span class="num">${esc(r.n)}</span><span class="meta" title="${esc(r.sessions.join('\n'))}">${esc(r.n)} session${r.n > 1 ? 's' : ''}, ${esc(r.prs)} PR${r.over ? ' : au-dessus du plafond de ' + esc(cap) : ''}</span></div>`).join('')
+        : '<p class="meta">Aucune session vivante n’a de PR ouverte.</p>';
+      document.getElementById('sesshared').innerHTML = (X.shared || []).length ? '<h3 class="sub">Tenu par plusieurs sessions à la fois</h3>' + X.shared.map(h =>
+        `<div class="oline" style="border-left-color:var(--c-conflict)"><b>${esc(h.what)}</b> <span class="meta">${esc(h.kind === 'pr' ? 'PR' : 'item')}</span><br><span class="meta">${h.sessions.map(esc).join(' · ')}</span></div>`).join('') : '';
+      const Q = X.queue, bl = Object.fromEntries(X.bands || []), bc = {now: '--c-conflict', week: '--c-hold', later: '--c-draft'};
+      const kl = {decision: 'décision', action: 'geste', permission: 'permission'};
+      document.getElementById('queuelegend').innerHTML = Q ? (X.bands || []).map(([k, l]) =>
+        `<span class="chip" style="cursor:default"><i style="background:var(${bc[k]})"></i>${esc(l)} <span class="num">${esc(Q.bands[k] || 0)}</span></span>`).join('') : '';
+      document.getElementById('queue').innerHTML = Q ? Q.top.map(e =>
+        `<div class="geste" style="border-left-color:var(${bc[e.band] || '--line'})"><span class="n" style="color:var(${e.unblocks ? '--c-free' : '--muted'})" title="ce que sa réponse libère">${esc(e.unblocks)}</span>` +
+        `<span class="what" style="font-weight:400">${esc(e.title)}</span><span class="then"><span>${esc(e.project)}</span><span>${esc(kl[e.kind] || e.kind)}</span>` +
+        `<span>${esc(bl[e.band] || e.band)}</span>${e.age_days == null ? '' : `<span>depuis ${days(e.age_days)}</span>`}</span></div>`).join('') : '';
+      document.getElementById('queuemeta').textContent = Q
+        ? `${Q.top.length} entrées sur ${Q.total}, lues dans la file du moteur. Le chiffre de gauche est ce que la réponse libère : ${Q.frees} au total.`
+        : 'La file n’a pas été lue.';
+    }
+
     const C = D.coverage;
     document.getElementById('cov-panel').hidden = !C;
     if (C) {
       const vc = {}; for (const r of C.repos) vc[r.verdict] = (vc[r.verdict] || 0) + 1;
       const vs = C.verdicts.filter(([k]) => vc[k]);
+      const SIGN = {phantom: '✕', none: '∅', declared: '◌', stale: '◷', verified: '✓'};
       document.getElementById('covbar').innerHTML = vs.map(([k, l]) => `<span style="flex:${vc[k]};background:var(--v-${k})" title="${esc(l)} : ${vc[k]}"></span>`).join('');
-      document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i style="background:var(--v-${k})"></i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
-      const word = {runs: 'tourne', phantom: 'fantôme', declared: 'déclarée', none: '·'};
+      document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i class="sign" style="color:var(--v-${k})">${SIGN[k] || ''}</i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
+      const word = {runs: 'tourne', phantom: 'refusée', declared: 'déclarée', none: '·'};
+      // a reason many repositories share is said once, above the table: «  N workflow(s) … : <the host's words> ; … »
+      const told = r => { const m = /^(.*?) : (.+?)(?: ; (.*))?$/.exec(r.why || ''); return m ? {head: m[1], said: m[2], tail: m[3] || ''} : null; };
+      const saidBy = {}; for (const r of C.repos) { const t = told(r); if (t) saidBy[t.said] = (saidBy[t.said] || 0) + 1; }
+      const common = Object.entries(saidBy).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]);
+      const rest = r => { const t = told(r); return t && common.some(([w]) => w === t.said) ? [t.head, t.tail].filter(Boolean).join(' ; ') : r.why; };
+      document.getElementById('covcommon').innerHTML = common.map(([w, n]) =>
+        `<div class="oline" style="border-left-color:var(--v-phantom)"><b>${esc(n)} dépôts, une seule cause, à régler chez l’hébergeur</b><br><span class="meta">${esc(w)}</span></div>`).join('');
       document.getElementById('covgrid').innerHTML = '<tr><th>Dépôt</th>' + C.kinds.map(([, l]) => `<th>${esc(l)}</th>`).join('') + '</tr>' +
-        C.repos.map(r => `<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px;background:var(--v-${r.verdict})"></i><a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
+        C.repos.map(r => `<tr><td><i class="sign" style="color:var(--v-${esc(r.verdict)})">${SIGN[r.verdict] || ''}</i><a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
           C.kinds.map(([k]) => `<td><span class="kc ${esc(r.kinds[k])}">${word[r.kinds[k]] || esc(r.kinds[k])}</span></td>`).join('') + '</tr>' +
-          (r.why ? `<tr class="whyrow"><td class="why" colspan="${C.kinds.length + 1}">${esc(r.why)}</td></tr>` : '')).join('');
+          (rest(r) ? `<tr class="whyrow"><td class="why" colspan="${C.kinds.length + 1}">${esc(rest(r))}</td></tr>` : '')).join('');
     }
 
     const shown = rows.filter(r => (!state.cat || r.cat === state.cat) && (!state.repo || r.repo === state.repo));
@@ -156,7 +246,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
   // ---- the app: navigation, home, flow
   (function () {
-    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["pr", "Pull requests"], ["releases", "Releases"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["reglages", "Réglages"]];
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["reglages", "Réglages"]];
     const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
     const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
     const n = cats => rows.filter(r => cats.includes(r.cat)).length;
@@ -173,14 +263,14 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     // navigation
     const nav = document.getElementById('nav');
     const badge = {pr: [n(HELD.concat(READY)), false], 'aujourd-hui': [sum(Object.values(holds)), true], releases: [wag.length, false],
-      ci: [phantom, phantom > 0], exploitation: [alerts + late.length, false], securite: [D.security ? sum(D.security.repos.map(r => r.alerts)) : 0, false]};
+      ci: [phantom, phantom > 0], exploitation: [alerts + late.length, false], sessions: [D.sessions && D.sessions.counts ? D.sessions.counts.live || 0 : 0, false], securite: [D.security ? sum(D.security.repos.map(r => r.alerts)) : 0, false]};
     nav.innerHTML = '<div class="brand">' + esc(D.title) + '</div>' + VIEWS.map(([k, l]) => {
       const b = badge[k]; return `<a href="#${k}" data-nav="${k}">${esc(l)}${b && b[0] ? `<span class="badge${b[1] ? ' hot' : ''}">${b[0]}</span>` : ''}</a>`; }).join('');
     // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
     // photograph taken by the collectors, so an old one is said old, never shown as the present.
     const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
-      security: D.security && D.security.at, ops: D.ops && D.ops.at};
-    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops']};
+      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at};
+    const USES = {flux: ['tower', 'release_train', 'ops'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies']};
     const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
     const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
     const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
@@ -207,26 +297,32 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     window.addEventListener('hashchange', route);
 
     // home: three questions
-    const li = (b, t) => `<li><b>${b}</b>${t}</li>`;
+    const Q = D.sessions && D.sessions.queue;
+    const li =(b, t) => `<li><b>${b}</b>${t}</li>`;
     document.getElementById('home').innerHTML =
-      `<div class="card" style="border-top-color:var(--c-hold)"><h3>Ce qui t'attend</h3><div class="big" style="color:var(--c-hold)">${topHolds.length}</div><ul>` +
-        (topHolds.map(([w, c]) => li(c + ' PR', esc(w))).join('') || '<li>Aucun geste attendu.</li>') + `</ul><p class="note">Ces gestes sont ceux écrits à la main dans les réglages de la collecte.</p><a class="go" href="#pr">Voir les PR retenues</a></div>` +
+      (Q
+        // the engine's queue was read: what waits on the owner comes from it, the most freeing first
+        ? `<div class="card" style="border-top-color:var(--c-hold)"><h3>Ce qui t'attend</h3><div class="big" style="color:var(--c-hold)">${esc((Q.bands.now || 0) + (Q.bands.week || 0))}</div><ul>` +
+          li(esc((Q.bands.now || 0) + (Q.bands.week || 0)), 'réponses attendues cette semaine, sur ' + esc(Q.total)) +
+          Q.top.slice(0, 3).map(e => li('libère ' + esc(e.unblocks), esc(e.title.length > 84 ? e.title.slice(0, 83) + '…' : e.title))).join('') +
+          topHolds.map(([w, c]) => li(c + ' PR', 'retenue : ' + esc(w))).join('') +
+          `</ul><p class="note">Lu dans la file du moteur.</p><a class="go" href="#sessions">Voir toute la file</a></div>`
+        : `<div class="card" style="border-top-color:var(--c-hold)"><h3>Ce qui t'attend</h3><div class="big" style="color:var(--c-hold)">${topHolds.length}</div><ul>` +
+          (topHolds.map(([w, c]) => li(c + ' PR', esc(w))).join('') || '<li>Aucun geste attendu.</li>') + `</ul><p class="note">Ces gestes sont ceux écrits à la main dans les réglages de la collecte.</p><a class="go" href="#pr">Voir les PR retenues</a></div>`) +
       `<div class="card" style="border-top-color:var(--c-free)"><h3>Ce qui peut partir maintenant</h3><div class="big" style="color:var(--c-free)">${n(['free'])}</div><ul>` +
         li(n(['free']), 'PR prêtes, voie libre') + li(n(['ordered']), 'PR prêtes, à passer dans l\'ordre') +
-        bigConvoys.map(([r, s]) => li(s, 'en convoi dans ' + esc(r))).join('') + `</ul><a class="go" href="#pr">Voir les convois</a></div>` +
-      `<div class="card" style="border-top-color:var(--v-phantom)"><h3>Ce qui cloche</h3><div class="big" style="color:var(--v-phantom)">${(phantom ? 1 : 0) + (alerts ? 1 : 0) + (late.length ? 1 : 0) + (gapsBackup ? 1 : 0)}</div><ul>` +
+        bigConvoys.map(([r, s]) => li(s, '<span title="Plusieurs PR du même dépôt, prêtes, qui se touchent : à fusionner l’une après l’autre">à la suite</span> dans ' + esc(r))).join('') + `</ul><a class="go" href="#pr">Voir les convois</a></div>` +
+      `<div class="card" style="border-top-color:var(--v-phantom)"><h3>Ce qui cloche</h3><ul class="lead">` +
         (phantom ? li(phantom, 'dépôts dont l’hébergeur refuse de lancer la CI') : '') + (late.length ? li(late.length, 'dépôts fusionnés mais pas appliqués ici') : '') +
         (alerts ? li(alerts, 'alertes ouvertes du moteur') : '') + (gapsBackup ? li(gapsBackup, 'manques dans les sauvegardes') : '') +
-        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a></div>` +
-      (() => {
-        const blind = unread.map(s => li(esc(s.name), 'source non lue')).concat(
-          (D.missing || []).map(m => li('Absent', 'le relevé « ' + esc(FILES[m] || m) + ' »')),
-          old.map(k => li(ago(hours(k)), 'depuis le dernier relevé « ' + esc(FILES[k]) + ' »')),
-          (D.runners ? D.runners.unread : []).map(u => li(esc(u.name), 'machines de CI non lues')));
-        return `<div class="card"><h3>Ce que Vigie ne voit pas</h3><div class="big" style="color:var(--muted)">${blind.length}</div><ul>` +
-          (blind.join('') || '<li>Toutes les sources réglées ont répondu.</li>') +
-          `</ul><p class="note">Un relevé est une photo prise par la collecte : Vigie ne lit rien d'elle-même.</p><a class="go" href="#reglages">Voir d'où viennent les relevés</a></div>`;
-      })();
+        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a></div>`;
+    const blind = unread.map(u => u.name + ' (source non lue)').concat(
+      (D.missing || []).map(m => 'le relevé « ' + (FILES[m] || m) + ' » (absent)'),
+      old.map(k => 'le relevé « ' + FILES[k] + ' » (vieux de ' + ago(hours(k)) + ')'),
+      (D.runners ? D.runners.unread : []).map(u => u.name + ' (machines de CI non lues)'));
+    const K = D.collect, kfail = K && (K.failed || []).length ? ' La dernière collecte a échoué sur : ' + K.failed.join(', ') + '.' : '';
+    document.getElementById('blind').textContent = (blind.length ? 'Ce que Vigie ne voit pas : ' + blind.join(' ; ') + '.' : 'Toutes les sources réglées ont répondu.') + kfail;
+    document.getElementById('blind').classList.toggle('warn', !!kfail);
 
     // flow: the pipeline
     const merged = sum(Object.values(D.flow || {}).map(sum));
@@ -236,6 +332,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     const worst = Math.max(...stages.slice(0, 2).map(s => s[0]));
     document.getElementById('pipe').innerHTML = stages.map(([v, l, u, k], i) =>
       `<div class="stage ${k === 'moving' ? 'moving' : (k === 'stuck' && i < 2 && v === worst && v ? 'stuck' : '')}"><div class="n">${i === 3 && v >= 1000 ? '≥ ' : ''}${esc(Number(v).toLocaleString('fr-FR'))}</div><div class="l">${esc(l)}</div><div class="u">${esc(u)}</div></div>`).join('');
+    // the same chain, small, on the home: where the work is stuck is the first thing to see
+    document.getElementById('homepipe').innerHTML = document.getElementById('pipe').innerHTML;
     document.getElementById('pipenote').textContent = (topHolds[0] ? `Le plus gros bouchon : ${topHolds[0][1]} PR derrière un seul geste (${topHolds[0][0]}). ` : '') +
       'Les unités changent le long de la chaîne : des branches, puis des PR, puis des commits.';
 
@@ -263,7 +361,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
-    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at].join('|');
+    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at].join('|');
     const seen = stamp(D);
     setInterval(() => {
       route();
@@ -287,7 +385,15 @@ fetch("/api/readings", { cache: "no-store" })
     const where = document.getElementById("where");
     where.textContent = missing.length
       ? "Relevés absents : " + missing.map((m) => FILES[m] || m).join(", ") + ". Les autres sont affichés."
-      : "Les six relevés sont là. Ils sont écrits par les scripts de collecte, jamais par cette app.";
+      : "Tous les relevés sont là. Ils sont écrits par les scripts de collecte, jamais par cette app.";
+    const K = D.collect;
+    if (K) {
+      const at = (s) => new Date(s).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
+      where.textContent += K.ended
+        ? ` Dernière collecte terminée le ${at(K.ended)}` + (K.failed.length ? `, en échec sur : ${K.failed.join(", ")}.` : ", sans échec.")
+        : ` Une collecte est en cours depuis le ${at(K.started)}, ou s'est arrêtée avant la fin.`;
+      where.textContent += " Pour la planifier ou l'arrêter : python collect/schedule.py.";
+    }
     if (missing.includes("tower")) {
       nothing("Le relevé des PR n'a pas encore été écrit. Lance la collecte (python collect/run_all.py), puis indique son dossier de sortie dans data/vigie.json, clé « readings », ou dans la variable VIGIE_READINGS.");
       return;
