@@ -107,8 +107,8 @@ section.off, .head.off { display: none !important; }
 #fluxgrid td, #fluxgrid th { text-align: right; }
 #fluxgrid td:first-child, #fluxgrid th:first-child { text-align: left; }
 .bub { display: inline-block; border-radius: 50%; vertical-align: middle; margin-right: 6px; }
-#fluxfilter { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink); width: min(320px, 100%); }
-#fluxfilter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#fluxfilter, #depfilter { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink); width: min(320px, 100%); }
+#fluxfilter:focus-visible, #depfilter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mock { font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 4px; padding: 2px 8px; }
 @media (max-width: 760px) {
   .shell { grid-template-columns: 1fr; }
@@ -163,6 +163,13 @@ details.unread { display: inline-flex; }
 .panel > table, .panel > .gridwrap { display: block; overflow-x: auto; max-width: 100%; }
 #covgrid { display: table; }
 @media (max-width: 620px) { .stage { min-width: 92px; margin-right: 14px; } .stage:not(:last-child)::after { right: -11px; width: 8px; height: 8px; } }
+/* dependencies */
+#depgrid { width: 100%; }
+#depgrid tr.on td { background: color-mix(in oklab, var(--accent) 10%, transparent); }
+button.linkish { background: transparent; border: 0; padding: 0; color: var(--ink); font: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; cursor: pointer; }
+.segbar { display: inline-flex; height: 10px; border-radius: 5px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.segbar b { display: block; height: 100%; }
+#depgraph a text:hover { text-decoration: underline; }
 /* sessions in parallel */
 .gridwrap { overflow-x: auto; }
 #sesgrid { width: 100%; }

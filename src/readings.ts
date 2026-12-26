@@ -141,9 +141,11 @@ function sessions(s: Json | null): Json | null {
 // Names of projects and of the commands that change, nothing of a checkout's path.
 const dependencies = (d: Json | null): Json | null =>
   d && {
-    ...pick(d, ["at", "states", "provider", "error", "range", "files", "contracts", "counts"]),
-    consumers: rows(d.consumers).map((c) => pick(c, ["name", "state", "reads", "declared", "changed", "removed"])),
-    links: rows(d.links).map((l) => pick(l, ["from", "to", "why"])),
+    ...pick(d, ["at", "kinds", "states", "counts"]),
+    release: d.release && typeof d.release === "object" ? pick(d.release as Json, ["provider", "range", "files", "consumers"]) : null,
+    unread: Array.isArray(d.unread) ? d.unread.map(String) : [],
+    nodes: rows(d.nodes).map((n) => pick(n, ["id", "label", "needs", "feeds", "held"])),
+    links: rows(d.links).map((l) => pick(l, ["from", "to", "kind", "state", "detail", "source", "at", "weight"])),
   };
 
 // The last pass of the collectors (run_all.py): when, and which scripts failed. Not a reading: its absence is not said.

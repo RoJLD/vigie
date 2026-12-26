@@ -1,15 +1,22 @@
-"""Dependencies between projects: who really waits on a provider's next release, and who can go on without it.
+"""Dependencies between projects: every link that can be read, its kind, and whether it holds anybody back.
 
 Usage:  python dependencies.py [--config config.json] [--out out]
 
-A provider (a tool many projects call) changes between its last tag and its main branch. A consumer waits on that
-release only where a command it calls changes its output: the others can move without it. This writes that picture
-as a reading (dependencies.json): one node per project, one link per consumer, its weight the commands it calls, its
-state what the coming release does to it. No fetch, no write outside --out, no model.
+One reading (dependencies.json): a node per project, a link per dependency, from the provider to who depends on it.
+Each link says its kind, its state, where it was read and when. No fetch, no write outside --out, no model.
 
-Source: release_impact.py (git only, the provider's locked contracts and the consumers' tracked files), under the
-settings' `release_impact` key, plus the optional `dependencies.links`: links a person declares because no file says
-them (`[{"from": "kit", "to": "an-app", "why": "installs it"}]`).
+Sources, each optional, under the settings' `dependencies` key unless said:
+- `release_impact` (its own key): the commands of a provider each consumer calls, and whether the release to come
+  changes them (release_impact.py, git only). The only link here that can make a project WAIT.
+- `pins`: a version a repository copies from a provider, read in one file of each repository of the `github` sources
+  through the gh CLI (`[{provider, name, file, path, latest_file | latest_tag}]`). A late copy drifts, it blocks nobody.
+- `map`: a command that prints a map of parts and their live links as JSON (`{cmd, cwd, types, state}`): its
+  `nodes[] {id, label}` and `links[] {source, target, type, state, label}` are taken as they are, never recomputed.
+- `registry`: a command that prints `{projects: [{name, repos: [...]}]}` (`{cmd, cwd, pair_suffix}`): two repositories
+  of one project whose names differ by the suffix are a pair that must move together.
+- `aliases`: `{"another name": "the project's name"}`, when a map and a code host name one project differently.
+- `links`: what a person declares because no file says it (`[{from, to, why, kind}]`), with its own date in `why`.
+What was not read is listed in `unread`: a link nobody read is not a link that does not exist.
 """
 
 from __future__ import annotations
@@ -17,51 +24,187 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
+import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import release_impact
 
 NOW = dt.datetime.now(dt.timezone.utc)
 
-STATES = [("removed", "Appelle une commande retirée"), ("changed", "Appelle une commande qui change"),
-          ("safe", "Appelle le fournisseur, rien ne change pour lui"), ("none", "N'appelle pas le fournisseur"),
-          ("missing", "Dépôt absent de cette machine")]
+KINDS = [("calls", "Appelle ses commandes"), ("live", "Dépend en direct"), ("pair", "Copie publique d'un dépôt privé"),
+         ("contract", "Lié par contrat"), ("pin", "Copie une version"), ("declared", "Déclaré à la main")]
+# waits: held by the provider's next release. together: must change with it. drift: an old copy, nobody is held.
+STATES = [("waits", "Attend la release"), ("together", "Bouge ensemble"), ("drift", "Copie en retard"),
+          ("free", "Rien ne retient"), ("unknown", "Non lu")]
 
 
-# ---------------------------------------------------------------- rules (no git: test_dependencies.py)
-
-def state_of(row: dict) -> str:
-    if row.get("missing"):
-        return "missing"
-    if row.get("removed"):
-        return "removed"
-    if row.get("changed"):
-        return "changed"
-    return "safe" if row.get("reads") else "none"
+def run(cmd: list[str], cwd: str | None = None, timeout: int = 300) -> tuple[int, str]:
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd,
+                           timeout=timeout, shell=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, type(e).__name__
+    return p.returncode, p.stdout
 
 
-def reading(provider: str, res: dict | None, links: list[dict], now: dt.datetime = NOW, error: str = "") -> dict:
-    """The reading from release_impact's result for the pending release; None when it could not be computed."""
-    doc: dict = {"at": now.isoformat(timespec="minutes"), "states": STATES, "provider": provider, "error": error,
-                 "links": [{"from": str(x.get("from", "")), "to": str(x.get("to", "")), "why": str(x.get("why", ""))}
-                           for x in links if isinstance(x, dict) and x.get("from") and x.get("to")]}
-    if res is None:
-        return {**doc, "range": "", "files": 0, "contracts": {}, "consumers": [], "counts": {}}
+# ---------------------------------------------------------------- rules (no network: test_dependencies.py)
+
+ALIASES: dict[str, str] = {}     # {another name of a project: its name}, from the settings' `dependencies.aliases`
+
+
+def key(name: str) -> str:
+    """One node per project whatever names it: `Owner/App`, `app:hub/app` and `App` are the same node, and so is
+    a name the settings declare as another name of it."""
+    k = re.split(r"[/:]", str(name).strip())[-1].lower()
+    return ALIASES.get(k, k)
+
+
+def version(text: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", str(text))[:4])
+
+
+def dig(doc, path: str):
+    """`a.b` in a parsed JSON document; None when it is not there."""
+    for part in path.split("."):
+        if not isinstance(doc, dict) or part not in doc:
+            return None
+        doc = doc[part]
+    return doc
+
+
+def link(src: str, dst: str, kind: str, state: str, detail: str, source: str, at: str, weight: int = 1) -> dict:
+    return {"from": key(src), "to": key(dst), "kind": kind, "state": state, "detail": detail, "source": source,
+            "at": at, "weight": weight, "names": [str(src), str(dst)]}
+
+
+def from_impact(provider: str, res: dict, at: str) -> list[dict]:
+    """A consumer waits only where a command it calls changes or goes; one that calls nothing has no link."""
+    out = []
+    for r in res["consumers"]:
+        if r.get("missing") or not r.get("reads"):
+            continue
+        hit = (["retirées : " + ", ".join(r["removed"])] if r.get("removed") else []) + \
+              (["changent : " + ", ".join(r["changed"])] if r.get("changed") else [])
+        out.append(link(provider, r["name"], "calls", "waits" if hit else "free",
+                        f"{r['reads']} commandes appelées" + (" ; " + " ; ".join(hit) if hit else
+                                                             f", aucune ne change sur {res['range']}"),
+                        "release_impact", at, r["reads"]))
+    return out
+
+
+def from_pins(pin: dict, found: dict, latest: str, at: str) -> list[dict]:
+    """`found`: {repository: the version it copies}. Late against `latest` is drift; no `latest` read is unknown."""
+    out = []
+    for repo, copied in sorted(found.items()):
+        if key(repo) == key(pin["provider"]):
+            continue
+        state = "unknown" if not latest else "drift" if version(copied) < version(latest) else "free"
+        out.append(link(pin["provider"], repo, "pin", state,
+                        f"{pin.get('name', 'version')} {copied}" + (f", la dernière est {latest}" if latest else
+                                                                    ", dernière version non lue"),
+                        pin["file"], at))
+    return out
+
+
+def from_map(doc: dict, types: list[str], state: str, at: str) -> list[dict]:
+    """The links of a map somebody else computes: kept for the types asked, in the state asked. A map draws the one
+    who depends first (`source` uses `target`); here a link goes from the provider to who depends on it."""
+    label = {n.get("id"): n.get("label") or n.get("id") for n in doc.get("nodes") or [] if isinstance(n, dict)}
+    out = []
+    for x in doc.get("links") or []:
+        if not isinstance(x, dict) or x.get("type") not in types or x.get("state") != state:
+            continue
+        kind = "contract" if x["type"] == "bus" else "live"
+        a, b = (x["source"], x["target"]) if x["type"] == "bus" else (x["target"], x["source"])
+        row = link(a, b, kind, "together" if kind == "live" else "free", x.get("label") or x["type"],
+                   "carte : " + x["type"], str(doc.get("generated") or at))
+        row["names"] = [str(label.get(a, a)), str(label.get(b, b))]
+        out.append(row)
+    return out
+
+
+def from_registry(doc: dict, suffix: str, at: str) -> list[dict]:
+    out = []
+    for p in doc.get("projects") or []:
+        repos = [str(r) for r in (p.get("repos") or []) if isinstance(r, str)]
+        for r in repos:
+            if suffix and r.endswith(suffix) and r[: -len(suffix)] in repos:
+                out.append(link(r[: -len(suffix)], r, "pair", "together", "la copie publique suit le dépôt privé",
+                                "registre", at))
+    return out
+
+
+def from_declared(rows: list, at: str) -> list[dict]:
+    out = []
+    for x in rows:
+        if isinstance(x, dict) and x.get("from") and x.get("to"):
+            together = x.get("kind") == "together" or "ensemble" in str(x.get("why", "")).lower()
+            out.append(link(x["from"], x["to"], "declared", "together" if together else "unknown",
+                            str(x.get("why", "")), "réglages", at))
+    return out
+
+
+def assemble(links: list[dict], extra_nodes: list[str], now: dt.datetime = NOW, **more) -> dict:
+    """Nodes, links and counts. A measured link wins over a declared one between the same two projects; the worst
+    state of a node's incoming links is what holds it."""
+    measured = {(x["from"], x["to"]) for x in links if x["kind"] != "declared"}
+    kept, seen = [], set()
+    for x in links:
+        if x["from"] == x["to"] or (x["kind"] == "declared" and (x["from"], x["to"]) in measured):
+            continue
+        ident = (x["from"], x["to"], x["kind"], x["source"])
+        if ident not in seen:
+            seen.add(ident)
+            kept.append(x)
     order = {k: i for i, (k, _) in enumerate(STATES)}
-    rows = [{"name": r["name"], "state": state_of(r), "reads": r.get("reads", 0), "declared": bool(r.get("declared")),
-             "changed": r.get("changed", []), "removed": r.get("removed", [])} for r in res["consumers"]]
-    rows.sort(key=lambda r: (order[r["state"]], -r["reads"], r["name"].lower()))
-    ch = res["contracts"]
-    count = lambda d, s: sum(v == s for v in d.values())  # noqa: E731
-    return {**doc, "range": res["range"], "files": res["files"],
-            "contracts": {"cli_changed": count(ch["cli"], "M"), "cli_new": count(ch["cli"], "A"),
-                          "cli_removed": count(ch["cli"], "D") + count(ch["cli"], "R"),
-                          "other_changed": count(ch["other"], "M"), "other_new": count(ch["other"], "A")},
-            "consumers": rows, "counts": {k: sum(r["state"] == k for r in rows) for k, _ in STATES}}
+    names: dict[str, str] = {key(n): n.split("/")[-1] for n in extra_nodes}
+    for x in kept:
+        for side, name in zip(("from", "to"), x.pop("names")):
+            names.setdefault(x[side], name.split("/")[-1])
+    nodes = []
+    for k, label in names.items():
+        needs = [x for x in kept if x["to"] == k]
+        feeds = [x for x in kept if x["from"] == k]
+        held = min((x["state"] for x in needs), key=lambda s: order[s], default="free")
+        nodes.append({"id": k, "label": label, "needs": len(needs), "feeds": len(feeds),
+                      "held": held if held in ("waits", "together", "drift") else "free" if needs else "none"})
+    nodes.sort(key=lambda n: (-n["feeds"], -n["needs"], n["id"]))
+    kept.sort(key=lambda x: (order[x["state"]], x["from"], x["to"]))
+    return {"at": now.isoformat(timespec="minutes"), "kinds": KINDS, "states": STATES, "nodes": nodes, "links": kept,
+            "counts": {"nodes": len(nodes), "links": len(kept), "alone": sum(not n["needs"] and not n["feeds"] for n in nodes),
+                       **{k: sum(x["state"] == k for x in kept) for k, _ in STATES}}, **more}
 
 
-# ---------------------------------------------------------------- git
+# ---------------------------------------------------------------- reads
+
+def read_json(cmd: list[str], cwd: str | None):
+    code, out = run(cmd, cwd)
+    if code:
+        return None
+    try:
+        return json.loads(out)
+    except ValueError:
+        return None
+
+
+def gh_file(repo: str, path: str, host: str = "") -> str | None:
+    cmd = ["gh", "api", f"repos/{repo}/contents/{path}", "-H", "Accept: application/vnd.github.raw"]
+    if host:
+        cmd[2:2] = ["--hostname", host]
+    code, out = run(cmd, timeout=60)
+    return None if code else out
+
+
+def repositories(out_dir: Path) -> list[str]:
+    """The repositories the coverage map last listed: no second listing of the code hosts."""
+    try:
+        return [r["repo"] for r in json.loads((out_dir / "coverage.json").read_text(encoding="utf-8"))["repos"]]
+    except (OSError, ValueError, KeyError):
+        return []
+
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -70,24 +213,75 @@ def main() -> int:
     ap.add_argument("--out", default=str(here.parent / "data" / "readings"))
     args = ap.parse_args()
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
-    links = (cfg.get("dependencies") or {}).get("links", [])
+    dep, out = cfg.get("dependencies") or {}, Path(args.out)
+    ALIASES.update({str(a).lower(): str(b).lower() for a, b in (dep.get("aliases") or {}).items()})
+    at = NOW.isoformat(timespec="minutes")
+    links, unread, release = [], [], None
+    repos = repositories(out)
+
     ri = cfg.get("release_impact")
-    if not ri:
-        doc = reading("", None, links, error="aucun fournisseur réglé : clé release_impact")
-    else:
+    if ri:
         prov = ri["provider"]
         name = prov.get("name") or Path(prov["path"]).name
-        ref = prov.get("ref", "origin/HEAD")
         tags = [t for t in release_impact.git(prov["path"], "tag", "--sort=creatordate").split()
                 if not t.startswith("-")]
-        if not tags:
-            doc = reading(name, None, links, error="le fournisseur n'a aucun tag, ou son dépôt n'est pas lisible")
+        if tags:
+            res = release_impact.impact(ri, tags[-1], prov.get("ref", "origin/HEAD"))
+            links += from_impact(name, res, at)
+            release = {"provider": name, "range": res["range"], "files": res["files"],
+                       "consumers": len(res["consumers"]),
+                       "missing": [r["name"] for r in res["consumers"] if r.get("missing")]}
+            unread += [f"{m} : dépôt absent de cette machine, ses appels à {name} ne sont pas lus" for m in release["missing"]]
         else:
-            doc = reading(name, release_impact.impact(ri, tags[-1], ref), links)
-    out = Path(args.out)
+            unread.append(f"{name} : aucun tag lisible, l'effet de sa prochaine release n'est pas calculé")
+    else:
+        unread.append("les appels de commandes entre projets : aucun fournisseur réglé (clé release_impact)")
+
+    for pin in dep.get("pins") or []:
+        if not repos:
+            unread.append(f"{pin.get('name', pin['file'])} : la liste des dépôts manque (lancer coverage.py d'abord)")
+            continue
+        with ThreadPoolExecutor(8) as ex:
+            texts = list(ex.map(lambda r: gh_file(r, pin["file"], pin.get("host", "")), repos))
+        found = {}
+        for repo, text in zip(repos, texts):
+            try:
+                value = dig(json.loads(text), pin["path"]) if text else None
+            except ValueError:
+                value = None
+            if value:
+                found[repo] = str(value)
+        latest = ""
+        if pin.get("latest_file"):
+            latest = (gh_file(pin["provider"], pin["latest_file"], pin.get("host", "")) or "").strip()
+        elif pin.get("latest_tag"):
+            code, text = run(["gh", "api", f"repos/{pin['provider']}/tags?per_page=30", "--jq", ".[].name"])
+            tags = [t for t in text.split() if re.fullmatch(pin["latest_tag"], t)] if not code else []
+            latest = max(tags, key=version, default="")
+        links += from_pins(pin, found, latest, at)
+
+    if dep.get("map"):
+        doc = read_json(dep["map"]["cmd"], dep["map"].get("cwd"))
+        if doc is None:
+            unread.append("la carte des apps : sa commande n'a pas répondu")
+        else:
+            links += from_map(doc, dep["map"].get("types", ["uses", "bus"]), dep["map"].get("state", "today"), at)
+    else:
+        unread.append("les liens en direct entre apps et les contrats du bus : aucune carte réglée (clé dependencies.map)")
+    if dep.get("registry"):
+        doc = read_json(dep["registry"]["cmd"], dep["registry"].get("cwd"))
+        if doc is None:
+            unread.append("le registre des projets : sa commande n'a pas répondu")
+        else:
+            links += from_registry(doc, dep["registry"].get("pair_suffix", ""), at)
+    links += from_declared(dep.get("links") or [], at)
+    unread += ["les dépendances de code (paquets, images, modèles de CI partagés) ne sont pas lues",
+               "seuls les dépôts des sources GitHub sont lus pour les versions copiées"]
+
+    doc = assemble(links, repos, release=release, unread=unread)
     out.mkdir(parents=True, exist_ok=True)
     (out / "dependencies.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"dependencies: {doc['provider'] or '?'} {doc['range']}, {doc['counts']}" + (f"\n  {doc['error']}" if doc["error"] else ""))
+    print(f"dependencies: {doc['counts']}")
     return 0
 
 
