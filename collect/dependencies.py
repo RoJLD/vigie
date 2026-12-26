@@ -190,20 +190,33 @@ def read_json(cmd: list[str], cwd: str | None):
         return None
 
 
-def gh_file(repo: str, path: str, host: str = "") -> str | None:
-    cmd = ["gh", "api", f"repos/{repo}/contents/{path}", "-H", "Accept: application/vnd.github.raw"]
+def gh_api(path: str, host: str, *more: str) -> str | None:
+    """One read through the gh CLI, on the host named: a repository's name is never asked of another host."""
+    cmd = ["gh", "api", path, *more]
     if host:
         cmd[2:2] = ["--hostname", host]
     code, out = run(cmd, timeout=60)
     return None if code else out
 
 
-def repositories(out_dir: Path) -> list[str]:
-    """The repositories the coverage map last listed: no second listing of the code hosts."""
+def gh_file(repo: str, path: str, host: str = "") -> str | None:
+    return gh_api(f"repos/{repo}/contents/{path}", host, "-H", "Accept: application/vnd.github.raw")
+
+
+def repositories(out_dir: Path) -> list[tuple[str, str]]:
+    """(repository, the name of its source) as the coverage map last listed them: no second listing."""
     try:
-        return [r["repo"] for r in json.loads((out_dir / "coverage.json").read_text(encoding="utf-8"))["repos"]]
+        rows = json.loads((out_dir / "coverage.json").read_text(encoding="utf-8"))["repos"]
+        return [(r["repo"], r.get("source", "")) for r in rows]
     except (OSError, ValueError, KeyError):
         return []
+
+
+def readable(repos: list[tuple[str, str]], sources: list[dict], host: str) -> list[str]:
+    """The repositories a pin may be read in: those of a `github` source on the pin's own host. A repository another
+    code host listed keeps its name to that host."""
+    mine = {s.get("name") for s in sources if s.get("type") == "github" and (s.get("host") or "") == host}
+    return [repo for repo, source in repos if source in mine]
 
 
 def main() -> int:
@@ -238,13 +251,16 @@ def main() -> int:
         unread.append("les appels de commandes entre projets : aucun fournisseur réglé (clé release_impact)")
 
     for pin in dep.get("pins") or []:
-        if not repos:
-            unread.append(f"{pin.get('name', pin['file'])} : la liste des dépôts manque (lancer coverage.py d'abord)")
+        host = pin.get("host", "")
+        mine = readable(repos, cfg.get("sources") or [], host)
+        if not mine:
+            unread.append(f"{pin.get('name', pin['file'])} : aucun dépôt à lire sur cet hébergeur (lancer coverage.py "
+                          "d'abord)")
             continue
         with ThreadPoolExecutor(8) as ex:
-            texts = list(ex.map(lambda r: gh_file(r, pin["file"], pin.get("host", "")), repos))
+            texts = list(ex.map(lambda r: gh_file(r, pin["file"], host), mine))
         found = {}
-        for repo, text in zip(repos, texts):
+        for repo, text in zip(mine, texts):
             try:
                 value = dig(json.loads(text), pin["path"]) if text else None
             except ValueError:
@@ -253,10 +269,10 @@ def main() -> int:
                 found[repo] = str(value)
         latest = ""
         if pin.get("latest_file"):
-            latest = (gh_file(pin["provider"], pin["latest_file"], pin.get("host", "")) or "").strip()
+            latest = (gh_file(pin["provider"], pin["latest_file"], host) or "").strip()
         elif pin.get("latest_tag"):
-            code, text = run(["gh", "api", f"repos/{pin['provider']}/tags?per_page=30", "--jq", ".[].name"])
-            tags = [t for t in text.split() if re.fullmatch(pin["latest_tag"], t)] if not code else []
+            text = gh_api(f"repos/{pin['provider']}/tags?per_page=30", host, "--jq", ".[].name") or ""
+            tags = [t for t in text.split() if re.fullmatch(pin["latest_tag"], t)]
             latest = max(tags, key=version, default="")
         links += from_pins(pin, found, latest, at)
 
@@ -278,7 +294,7 @@ def main() -> int:
     unread += ["les dépendances de code (paquets, images, modèles de CI partagés) ne sont pas lues",
                "seuls les dépôts des sources GitHub sont lus pour les versions copiées"]
 
-    doc = assemble(links, repos, release=release, unread=unread)
+    doc = assemble(links, [repo for repo, _ in repos], release=release, unread=unread)
     out.mkdir(parents=True, exist_ok=True)
     (out / "dependencies.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"dependencies: {doc['counts']}")

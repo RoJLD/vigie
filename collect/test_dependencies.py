@@ -80,6 +80,13 @@ class Assemble(unittest.TestCase):
         finally:
             dp.ALIASES.clear()
 
+    def test_a_pin_is_read_only_in_the_repositories_of_its_own_host(self):
+        repos = [("me/a", "Hub"), ("me/b", "Other"), ("corp/c", "Inside"), ("me/d", "Local")]
+        sources = [{"name": "Hub", "type": "github"}, {"name": "Other", "type": "forgejo"},
+                   {"name": "Inside", "type": "github", "host": "ghe.example.org"}, {"name": "Local", "type": "git"}]
+        self.assertEqual(dp.readable(repos, sources, ""), ["me/a"])
+        self.assertEqual(dp.readable(repos, sources, "ghe.example.org"), ["corp/c"])
+
     def test_small_things(self):
         self.assertEqual((dp.key("Me/App"), dp.key("app:hub/App"), dp.key(" app ")), ("app", "app", "app"))
         self.assertLess(dp.version("v0.9.0"), dp.version("0.10.0"))
