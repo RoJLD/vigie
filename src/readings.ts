@@ -19,7 +19,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine", "departures"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -269,6 +269,19 @@ function bottlenecks(file: string | null): Json {
   };
 }
 
+// The departures board: per active repository its queue, its times and what they say.
+function departures(d: Json | null): Json | null {
+  if (!d) return null;
+  return {
+    ...pick(d, ["at", "days", "limits"]),
+    repos: rows(d.repos).map((r) => ({
+      ...pick(r, ["repo", "url", "state", "open", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h"]),
+      why: Array.isArray(r.why) ? r.why.map(String) : [],
+    })),
+    errors: Array.isArray(d.errors) ? d.errors.map(String) : [],
+  };
+}
+
 export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now(), ranking: string | null = null): Json {
   const raw = Object.fromEntries(FILES.map((name) => [name, load(join(dir, `${name}.json`))])) as Record<(typeof FILES)[number], Json | null>;
   const elsewhere = unitsFrom(units, now);
@@ -291,6 +304,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     inventory: inventory(raw.inventory),
     machine: machine(raw.machine),
     bottlenecks: bottlenecks(ranking),
+    departures: departures(raw.departures),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };

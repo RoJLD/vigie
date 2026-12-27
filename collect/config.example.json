@@ -38,6 +38,7 @@
   "machine": {"samples": "/path/to/samples/machine-{date}.jsonl", "high_cpu": 85, "high_memory": 90,
     "transcripts": "/path/to/sessions/**/*.jsonl",
     "extensions": [{"label": "Browser", "match": "@example/browser-mcp", "tool": "plugin_browser"}]},
+  "departures": {"max_repos": 20, "limits": {"lead": [30, 120], "wait": [20, 60], "run": [10, 30]}},
   "engine": {"repo": "your-login/engine", "branch": "main"},
   "sessions": {"brain": {"cmd": "brain", "cwd": "/path/to/the/engine/checkout"}},
   "shared_files": ["*CHANGELOG.md", "*changes/*", "*README.md"]

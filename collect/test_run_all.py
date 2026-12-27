@@ -22,6 +22,7 @@ class Steps(unittest.TestCase):
             self.assertNotIn("security_posture.py", self.names("fast", d))
             self.assertEqual(self.names("full", d)[-3:], ["runner_load.py", "security_posture.py", "tower.py"])
             self.assertLess(self.names("full", d).index("tower.py"), self.names("full", d).index("sessions.py"))
+            self.assertLess(self.names("full", d).index("tower.py"), self.names("full", d).index("departures.py"))
 
     def test_auto_reads_the_three_costly_ones_only_when_one_is_old_or_missing(self):
         with tempfile.TemporaryDirectory() as d:

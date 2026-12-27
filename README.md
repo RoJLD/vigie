@@ -14,7 +14,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 | View | Question it answers |
 |---|---|
 | Aujourd'hui | What waits for me, what can go now, what is wrong |
-| Flux | From written code to running code, stage by stage, then repo by repo (sorted, filtered: made for many repos) |
+| Flux | From written code to running code, stage by stage; the departures board (which repository is stuck, and whether its tests lack room or it has grown heavy); then repo by repo (sorted, filtered: made for many repos) |
 | Goulots | What slows the most, in order, with a remedy and who carries it: another tool's ranking, when one is set |
 | Sessions | Who works on what right now, which repository the agents crowd, what waits on the owner and frees the most |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
@@ -48,7 +48,7 @@ pnpm test; pnpm typecheck; pnpm lint
 ## Where the readings come from
 
 Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json`, `ops.json`,
-`sessions.json`, `dependencies.json`, `engine.json`, `inventory.json` and `machine.json` in one folder, the first of:
+`sessions.json`, `dependencies.json`, `engine.json`, `inventory.json`, `machine.json` and `departures.json` in one folder, the first of:
 
 1. the environment variable `VIGIE_READINGS`;
 2. `readings` in `data/vigie.json` (this machine's setting; `data/` is out of git);

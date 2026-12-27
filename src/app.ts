@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import { health } from "./health.ts";
 import { bottlenecksFile, readingsDir, readings, unitsSetting, type UnitsSetting } from "./readings.ts";
+import { refreshSetting, type Refresh } from "./refresh.ts";
 
 export interface AppOptions {
   // The folder the collectors write their readings in. Without it: where readingsDir says for this app's folder.
@@ -14,6 +15,8 @@ export interface AppOptions {
   units?: UnitsSetting | null;
   // The ranking of the bottlenecks another tool writes. Without it: where bottlenecksFile says; null: none.
   bottlenecks?: string | null;
+  // Reads the departures board again when it is old. Without it: what refreshSetting says for this app's folder.
+  refresh?: Refresh;
 }
 
 // This app's folder: this file is src/app.ts when run from the sources, and dist/server.js once bundled; both are one
@@ -24,6 +27,7 @@ export function createApp(options: AppOptions = {}): Hono {
   const dir = options.readings ?? readingsDir(ROOT);
   const units = options.units === undefined ? unitsSetting(ROOT) : options.units;
   const ranking = options.bottlenecks === undefined ? bottlenecksFile(ROOT) : options.bottlenecks;
+  const refresh = options.refresh ?? refreshSetting(ROOT, dir);
   const app = new Hono();
   app.get("/api/health", (c) => c.json(health()));
   // Everything the page draws, in one read. It names the owner's repositories and where they are least protected:
@@ -31,6 +35,11 @@ export function createApp(options: AppOptions = {}): Hono {
   app.get("/api/readings", (c) => {
     c.header("Cache-Control", "no-store");
     return c.json(readings(dir, units, Date.now(), ranking));
+  });
+  // The page asks while the board is in front; what is started, and whether, is this machine's setting (refresh.ts).
+  app.post("/api/departures/refresh", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ state: refresh() });
   });
   return app;
 }
