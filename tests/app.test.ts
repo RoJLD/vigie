@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
 import { bottlenecksFile, readingsDir, unitsSetting } from "../src/readings.ts";
+import { CONSOLE, consoleAddress, waiting } from "../src/waiting.ts";
 
 // Made-up readings: no real repository, account or host is ever written in this repo.
 function folder(files: Record<string, unknown>): string {
@@ -47,18 +48,18 @@ describe("app", () => {
     expect((await read({ machine: { at: "x", now: null, history: null, runs: null, errors: ["non lu"] } })).machine.runs).toBeNull();
   });
 
-  it("gives the sessions and the queue cut down, without a session's ids", async () => {
+  it("gives the sessions cut down, without a session's ids, and of the queue its counts alone", async () => {
     const sessions = {
-      at: "x", states: [["running", "Travaille"]], bands: [["week", "Cette semaine"]], settings: { per_repo: 3 }, errors: [], counts: { live: 1 },
+      at: "x", states: [["running", "Travaille"]], settings: { per_repo: 3 }, errors: [], counts: { live: 1 },
       sessions: [{ title: "Fix the door", name: "door", key: "local_1234", state: "running", live: true, quiet_min: 2, prs: [{ repo: "me/app", number: 3, url: "u" }], repos: ["me/app"], items: ["wi-door"] }],
       repos: [{ repo: "me/app", sessions: ["Fix the door"], n: 1, prs: 1, over: false }], shared: [],
-      queue: { total: 1, kinds: { action: 1 }, bands: { week: 1 }, frees: 2, projects: [{ project: "p", n: 1, soon: 1 }], top: [{ id: "ddr-1", project: "p", kind: "action", title: "Sign it", age_days: 3, unblocks: 2, band: "week", how: "a command" }] },
+      queue: { total: 1, kinds: { action: 1 }, bands: { week: 1 }, refusals: { total: 4 }, projects: [{ project: "p", n: 1, soon: 1 }], top: [{ id: "ddr-1", project: "p", kind: "action", title: "Sign it", age_days: 3, unblocks: 2, band: "week", how: "a command" }] },
     };
     const body = await read({ sessions });
     expect(JSON.stringify(body)).not.toContain("local_1234");
     expect(JSON.stringify(body)).not.toContain("a command");
     expect(body.sessions.sessions[0].title).toBe("Fix the door");
-    expect(body.sessions.queue.top).toEqual([{ project: "p", kind: "action", title: "Sign it", age_days: 3, unblocks: 2, band: "week" }]);
+    expect(body.sessions.queue).toEqual({ total: 1, refusals: { total: 4 } }); // a reading written before keeps its titles: they stop here
     expect((await read({ sessions: { at: "x", sessions: null, queue: null, errors: ["non lu"] } })).sessions.sessions).toBeNull();
   });
 
@@ -204,6 +205,41 @@ describe("app", () => {
   it("treats a file a collector is still writing as missing", async () => {
     const body = await read({ tower: "{\"rows\": [" });
     expect(body.missing).toContain("tower");
+  });
+});
+
+describe("what waits for the owner", () => {
+  const answers = (body: unknown, status = 200) => () => Promise.resolve(typeof body === "string" ? new Response(body, { status }) : Response.json(body, { status }));
+  const figure = { v: 1, at: "2026-05-01T10:00:00.000Z", total: 7, by_band: { now: 2, week: 2, later: 3 }, by_kind: { decision: 7 }, unknown: false };
+
+  it("passes the Console's figure on, with its address and none of its other keys", async () => {
+    const got = await waiting(CONSOLE, answers({ ...figure, entries: [{ title: "Sign it" }] }));
+    expect(got).toEqual({ state: "read", url: CONSOLE, at: figure.at, total: 7, bands: { now: 2, week: 2, later: 3 }, sure: true });
+    expect(await waiting(CONSOLE, answers({ ...figure, unknown: true }))).toMatchObject({ total: 7, sure: false });
+    expect(await waiting(CONSOLE, answers({ ...figure, total: 0, by_band: {} }))).toMatchObject({ state: "read", total: 0, bands: { now: 0, week: 0, later: 0 } });
+  });
+
+  it("never turns a missing figure into zero", async () => {
+    for (const bad of [{ ...figure, total: null, unknown: true }, { ...figure, v: 2 }, { ...figure, total: "7" }, null, "<html>"])
+      expect(await waiting(CONSOLE, answers(bad))).toEqual({ state: "unread", url: CONSOLE });
+    expect(await waiting(CONSOLE, answers({ error: "no" }, 403))).toEqual({ state: "unread", url: CONSOLE });
+    expect(await waiting(CONSOLE, () => Promise.reject(new TypeError("fetch failed")))).toEqual({ state: "off", url: CONSOLE });
+  });
+
+  it("answers the page even when the Console is off, and lets nothing keep the answer", async () => {
+    const res = await createApp({ readings: folder({}), units: null, console: "http://127.0.0.1:1/" }).request("/api/waiting");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.json()).toEqual({ state: "off", url: "http://127.0.0.1:1/" });
+  });
+
+  it("finds the Console from the environment, then from data/vigie.json, then at its usual address", () => {
+    const root = mkdtempSync(join(tmpdir(), "vigie-root-"));
+    expect(consoleAddress(root, {})).toBe(CONSOLE);
+    mkdirSync(join(root, "data"));
+    writeFileSync(join(root, "data", "vigie.json"), JSON.stringify({ console: "http://localhost:9000" }));
+    expect(consoleAddress(root, {})).toBe("http://localhost:9000/");
+    expect(consoleAddress(root, { VIGIE_CONSOLE: "http://127.0.0.1:9100/x?y" })).toBe("http://127.0.0.1:9100/");
+    for (const bad of ["javascript:alert(1)", "not an address"]) expect(consoleAddress(root, { VIGIE_CONSOLE: bad })).toBe(CONSOLE);
   });
 });
 

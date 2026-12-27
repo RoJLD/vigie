@@ -1,11 +1,12 @@
-"""Sessions in parallel: who works on what right now, where they pile up, and what waits on the owner.
+"""Sessions in parallel: who works on what right now, and where they pile up.
 
 Usage:  python sessions.py [--config config.json] [--out out]
 
 Per live session: its title, its state, how long it has been quiet, how full its context is, the items it holds and
 the pull requests it opened. Per repository: how many live sessions have a pull request open there, against a
 ceiling (which ones are still open comes from tower.json in --out, when tower.py has run; without it all count).
-Then what two sessions hold at once, and the owner's queue: what waits on them, the entries that free the most first.
+Then what two sessions hold at once, and two counts of the engine's: the entries it holds for the owner, the refusals of
+its guards. What those entries are is the Console's to list: no title of one is kept here.
 No model, no write anywhere but --out (sessions.json).
 
 Source: the engine's own read commands (`brain sessions --json`, `brain queue --all --json`), run from the folder the
@@ -32,12 +33,10 @@ DEFAULTS = {
     "live_minutes": 180,          # a session quiet for longer is no longer counted as working
     "per_repo": 0,                # a ceiling of live sessions per repository, when its owner sets one; 0: none, so
                                   # nothing is called a pile-up on a number nobody chose
-    "queue_top": 25,              # entries of the queue kept, the most freeing first
     "timeout": 300,
 }
 
 STATES = [("running", "Travaille"), ("idle", "Attend"), ("stale", "Silencieuse"), ("ended", "Terminée")]
-BANDS = [("now", "Maintenant"), ("week", "Cette semaine"), ("later", "Plus tard")]
 
 
 def run(cmd: list[str], cwd: str | None, timeout: int) -> tuple[int, str]:
@@ -107,36 +106,19 @@ def shared(sessions: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda r: (-len(r["sessions"]), r["kind"], r["what"]))
 
 
-def queue_of(projects: list[dict], top: int) -> dict:
-    """The owner's queue across projects: counts, and the entries that free the most, the nearest band first."""
-    order = {k: i for i, (k, _) in enumerate(BANDS)}
-    entries, per = [], []
-    for p in projects:
-        mine = [e for e in p.get("entries") or [] if isinstance(e, dict)]
-        if mine:
-            per.append({"project": p.get("project", ""), "n": len(mine),
-                        "soon": sum(e.get("band") in ("now", "week") for e in mine)})
-        entries += [{"project": p.get("project", ""), "id": e.get("id", ""), "kind": e.get("kind", ""),
-                     "title": (e.get("title") or "")[:200], "age_days": e.get("age_days"),
-                     "unblocks": int(e.get("unblocks") or 0), "band": e.get("band") or "later"} for e in mine]
-    entries.sort(key=lambda e: (order.get(e["band"], 9), -e["unblocks"], -(e["age_days"] or 0)))
-    kinds: dict[str, int] = {}
-    bands = {k: 0 for k, _ in BANDS}
-    for e in entries:
-        kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
-        bands[e["band"]] = bands.get(e["band"], 0) + 1
+def queue_of(projects: list[dict]) -> dict:
+    """What the engine holds for the owner, all projects together, counted; and what its guards refused."""
     refused = [{"project": p.get("project", ""), "n": int(p.get("guard_refusals") or 0)} for p in projects
                if isinstance(p.get("guard_refusals"), int) and p["guard_refusals"]]
     days = next((p.get("days") for p in projects if p.get("days")), None)
-    return {"total": len(entries), "kinds": kinds, "bands": bands, "frees": sum(e["unblocks"] for e in entries),
+    return {"total": sum(isinstance(e, dict) for p in projects for e in p.get("entries") or []),
             "refusals": {"total": sum(r["n"] for r in refused), "days": days,
-                         "by": sorted(refused, key=lambda r: -r["n"])[:6]},
-            "projects": sorted(per, key=lambda r: (-r["soon"], -r["n"])), "top": entries[:top]}
+                         "by": sorted(refused, key=lambda r: -r["n"])[:6]}}
 
 
 def reading(raw_sessions, raw_queue, st: dict, now: dt.datetime = NOW, open_prs=None) -> dict:
     """The whole reading from what the engine answered; None for an answer that did not come."""
-    doc: dict = {"at": now.isoformat(timespec="minutes"), "states": STATES, "bands": BANDS,
+    doc: dict = {"at": now.isoformat(timespec="minutes"), "states": STATES,
                  "settings": {k: st[k] for k in ("hours", "live_minutes", "per_repo")}, "errors": [],
                  "open_known": open_prs is not None}
     if raw_sessions is None:
@@ -153,7 +135,7 @@ def reading(raw_sessions, raw_queue, st: dict, now: dt.datetime = NOW, open_prs=
         doc["errors"].append("file non lue : le moteur n'a pas répondu")
         doc["queue"] = None
     else:
-        doc["queue"] = queue_of([p for p in raw_queue if isinstance(p, dict)], st["queue_top"])
+        doc["queue"] = queue_of([p for p in raw_queue if isinstance(p, dict)])
     return doc
 
 
