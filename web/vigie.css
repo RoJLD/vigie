@@ -136,6 +136,9 @@ details.unread summary::-webkit-details-marker { display: none; }
 details.unread ul { position: absolute; z-index: 5; top: 26px; left: 0; width: min(520px, 80vw); margin: 0; padding: 10px 12px; list-style: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
 details.unread li b { color: var(--ink); font-weight: 600; margin-right: 4px; }
 .card .note { margin: 0; font-size: 12px; color: var(--muted); }
+.waiting { display: flex; flex-direction: column; gap: 8px; min-height: 92px; } .waiting p { margin: 0; font-size: 14px; }
+.waiting .big { font: 500 34px/1 var(--mono); color: var(--c-hold); } .waiting .note { font-size: 12px; color: var(--muted); }
+.waiting a.go { color: var(--accent); text-decoration: none; font-size: 13px; margin: 0; }
 /* the pipeline fits its panel: its stages wrap, no bar to scroll */
 .pipe { overflow-x: visible; flex-wrap: wrap; row-gap: 10px; }
 .stage { flex: 1 1 0; min-width: 104px; margin-right: 18px; }
