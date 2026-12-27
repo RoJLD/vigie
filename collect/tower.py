@@ -314,16 +314,19 @@ def merged_between(src: dict, start: dt.datetime, end: dt.datetime) -> list[dict
     q = " ".join(f"user:{o}" for o in src["owners"]) + (
         f" is:pr is:merged merged:{start:%Y-%m-%dT%H:%M:%SZ}..{end:%Y-%m-%dT%H:%M:%SZ}")
     found, after = [], None
-    while True:
+    for _ in range(SEARCH_CAP // 100 + 1):      # a hundred a page: a host that never says « last page » is left there
         cmd = ["gh", "api", "graphql", "-f", "query=" + FLOW_QUERY, "-f", "q=" + q]
         if src.get("host"):
             cmd[2:2] = ["--hostname", src["host"]]
         if after:
             cmd += ["-f", "after=" + after]
         code, out = run(cmd)
-        if code or not out.strip():
+        try:
+            s = None if code else json.loads(out)["data"]["search"]
+        except (ValueError, KeyError, TypeError):
+            s = None
+        if not s:               # no answer, or an error answered in its place: not read, never a short count
             return None
-        s = json.loads(out)["data"]["search"]
         if s["issueCount"] > SEARCH_CAP:
             if end - start < dt.timedelta(minutes=1):
                 return None
@@ -335,6 +338,7 @@ def merged_between(src: dict, start: dt.datetime, end: dt.datetime) -> list[dict
         if not s["pageInfo"]["hasNextPage"]:
             return found
         after = s["pageInfo"]["endCursor"]
+    return None
 
 
 def github_flow(src: dict, days: int = 7) -> dict | None:

@@ -111,6 +111,18 @@ class MergedFlow(unittest.TestCase):
         tower.run = lambda cmd, cwd=None: (1, "") if any(x.startswith("after=") for x in cmd) else self.host(cmd)
         self.assertIsNone(tower.github_flow({"owners": ["me"]}))
 
+    def test_an_error_answered_in_place_of_the_data_is_not_read_and_stops_nothing(self):
+        for out in ('{"data": null, "errors": [{"message": "x"}]}', '{"data": {"search": null}}', "not json", "[]"):
+            tower.run = lambda cmd, cwd=None, out=out: (0, out)
+            self.assertIsNone(tower.github_flow({"owners": ["me"]}), out)
+
+    def test_a_host_that_never_says_the_last_page_is_left(self):
+        self.merge(100, "me/app", 6)
+        page = json.dumps({"data": {"search": {"issueCount": 100, "pageInfo": {"hasNextPage": True, "endCursor": "0"}, "nodes": []}}})
+        tower.run = lambda cmd, cwd=None: (self.asked.append(cmd), (0, page))[1]
+        self.assertIsNone(tower.github_flow({"owners": ["me"]}))
+        self.assertLess(len(self.asked), 20)
+
     def test_more_than_the_limit_in_one_minute_is_not_guessed(self):
         self.merge(1200, "me/app", 0, every=0)
         self.assertIsNone(tower.github_flow({"owners": ["me"]}))
