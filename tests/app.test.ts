@@ -29,7 +29,7 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine", "departures"]);
   });
 
   it("gives the machine's load and its test runs, never a command line", async () => {
@@ -61,6 +61,13 @@ describe("app", () => {
     expect(body.sessions.sessions[0].title).toBe("Fix the door");
     expect(body.sessions.queue).toEqual({ total: 1, refusals: { total: 4 } }); // a reading written before keeps its titles: they stop here
     expect((await read({ sessions: { at: "x", sessions: null, queue: null, errors: ["non lu"] } })).sessions.sessions).toBeNull();
+  });
+
+  it("gives the departures board, and none of what a reading holds beside it", async () => {
+    const repo = { repo: "me/app", url: "u", state: "stuck", why: ["no_room"], open: 9, drafts: 1, conflicts: 0, crossing: 4, opened: 12, closed: 8, lead: { median: 56 }, tests: { wait: 20 }, tests_unread: "", empty_h: 9.7, files: ["secret/path"] };
+    const body = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [repo] } });
+    expect(body.departures.repos[0]).toMatchObject({ repo: "me/app", state: "stuck", why: ["no_room"], empty_h: 9.7 });
+    expect(JSON.stringify(body)).not.toContain("secret/path");
   });
 
   it("never lets the page or a proxy keep the readings", async () => {
