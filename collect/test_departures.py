@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 
 import departures as dep
-import tower
 
+REAL_RUN = dep.run
 START = dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc)
 
 
@@ -32,9 +32,10 @@ def opened(n, files, draft=False, mergeable="MERGEABLE"):
     return {"number": n, "isDraft": draft, "mergeable": mergeable, "files": {"nodes": [{"path": f} for f in files]}}
 
 
-def answer(open_=(), merged_=(), came=0, went=0, left=5000):
-    return {"rateLimit": {"remaining": left}, "opened": {"issueCount": came}, "closed": {"issueCount": went},
-            "repository": {"url": "https://example.org/me/app", "open": {"totalCount": len(open_), "nodes": list(open_)},
+def answer(open_=(), merged_=(), came=0, went=0, left=5000, total=None, more=False):
+    return {"rateLimit": {"cost": 8, "remaining": left}, "opened": {"issueCount": came}, "closed": {"issueCount": went},
+            "repository": {"url": "https://example.org/me/app", "open": {
+                "totalCount": total or len(open_), "nodes": list(open_), "pageInfo": {"hasNextPage": more, "endCursor": "c"}},
                            "merged": {"nodes": list(merged_)}}}
 
 
@@ -72,6 +73,10 @@ class Causes(unittest.TestCase):
 
 
 class NotSaid(unittest.TestCase):
+    def test_a_share_is_of_the_pull_requests_read(self):
+        got = row(answer([opened(n, ["src/a.py"]) for n in range(5)] + [opened(n, [str(n)]) for n in range(5, 10)], total=200))
+        self.assertEqual((got["open"], got["read"], got["crossing"], got["why"]), (200, 10, 5, ["same_files"]))
+
     def test_what_too_few_pull_requests_show_is_left_out(self):
         got = row(answer([opened(1, ["a"])], [merged(5)] * 7, went=3))
         self.assertEqual((got["lead"], got["tests"], got["empty_h"]), (None, None, None))
@@ -108,23 +113,62 @@ class Pass(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
+        self.odd = {}
         self.out, self.asked, self.left, self.data = Path(self.dir.name), 0, 5000, answer(merged_=[merged(5)] * 20)
         (self.out / "tower.json").write_text(json.dumps({"rows": [{"source": "H", "repo": f"me/{n}", "cat": "free"} for n in "abc"]}))
         (self.out / "c.json").write_text(json.dumps({"sources": [{"name": "H", "type": "github", "owners": ["me"]}]}))
-        self.addCleanup(setattr, tower, "run", tower.run)
+        self.addCleanup(setattr, dep, "run", dep.run)
         self.addCleanup(setattr, sys, "argv", sys.argv)
-        tower.run = self.host
+        dep.run = self.host
         sys.argv = ["departures.py", "--config", str(self.out / "c.json"), "--out", str(self.out)]
 
-    def host(self, cmd, cwd=None):
+    def host(self, cmd):
         if "rate_limit" in cmd:
             return 0, json.dumps({"resources": {"graphql": {"remaining": self.left}}})
         self.asked += 1
+        name = next(x[2:] for x in cmd if x.startswith("n="))
+        if name in self.odd:
+            return 0, json.dumps(self.odd[name])
         return (0, json.dumps({"data": self.data})) if self.data else (1, "")
+
+    def board(self):
+        return json.loads((self.out / "departures.json").read_text(encoding="utf-8"))
 
     def test_every_active_repository_is_read_once(self):
         self.assertEqual(dep.main(), 0)
         self.assertEqual((self.asked, len(json.loads((self.out / "departures.json").read_text(encoding="utf-8"))["repos"])), (3, 3))
+
+    def test_a_pass_says_what_it_cost_and_how_often_it_may_run(self):
+        dep.main()
+        self.assertEqual((self.board()["cost"], self.board()["floor_minutes"]), (24, 5))
+        self.assertEqual([dep.floor_minutes(c) for c in (0, 160, 400)], [5, 10, 24])
+
+    def test_an_answer_of_another_shape_loses_its_repository_and_no_other(self):
+        no_files, no_runs = answer([opened(1, ["a"])]), answer(merged_=[merged(5)] * 20)
+        no_files["repository"]["open"]["nodes"][0]["files"] = None
+        no_runs["repository"]["merged"]["nodes"][0]["commits"]["nodes"][0]["commit"]["checkSuites"]["nodes"][0]["checkRuns"] = None
+        for odd in ({"data": None}, {"data": {"repository": None}}, [], {"data": no_files}, {"data": no_runs}):
+            self.odd = {"b": odd}
+            self.assertEqual(dep.main(), 0)
+            self.assertEqual((len(self.board()["repos"]), self.board()["errors"]), (2, ["me/b : non lu"]))
+
+    def test_a_host_without_limits_is_read(self):
+        self.data["rateLimit"] = None
+        self.assertEqual((dep.main(), self.board()["cost"], len(self.board()["repos"])), (0, 0, 3))
+
+    def test_the_open_ones_past_the_first_page_are_read_and_a_queue_too_long_says_so(self):
+        self.data = answer([opened(n, [f"{n}"]) for n in range(60)], total=90, more=True)
+        self.odd = {}
+        dep.PAGES, pages = 2, dep.PAGES
+        self.addCleanup(setattr, dep, "PAGES", pages)
+        dep.main()
+        got = self.board()["repos"][0]
+        self.assertEqual((got["open"], got["read"], self.asked), (90, 120, 6))      # the made-up host repeats its page
+
+    def test_a_call_that_lasts_is_given_up(self):
+        dep.CALL_SECONDS, seconds = 0.2, dep.CALL_SECONDS
+        self.addCleanup(setattr, dep, "CALL_SECONDS", seconds)
+        self.assertEqual(REAL_RUN([sys.executable, "-c", "import time; time.sleep(5)"]), (1, "TimeoutExpired"))
 
     def test_nothing_is_asked_when_few_calls_are_left(self):
         self.left = 100

@@ -273,9 +273,9 @@ function bottlenecks(file: string | null): Json {
 function departures(d: Json | null): Json | null {
   if (!d) return null;
   return {
-    ...pick(d, ["at", "days", "limits"]),
+    ...pick(d, ["at", "days", "limits", "cost"]),
     repos: rows(d.repos).map((r) => ({
-      ...pick(r, ["repo", "url", "state", "open", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h"]),
+      ...pick(r, ["repo", "url", "state", "open", "read", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h"]),
       why: Array.isArray(r.why) ? r.why.map(String) : [],
     })),
     errors: Array.isArray(d.errors) ? d.errors.map(String) : [],

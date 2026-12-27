@@ -7,8 +7,8 @@ It tells two causes of a slow queue apart. A lack of room: the tests wait longer
 heavy: the tests themselves are long, and the open pull requests change the same files. No model, no write anywhere but
 --out (departures.json). Which repositories are active comes from tower.json, so tower.py runs first. GitHub only.
 
-One query per repository, and none once the account has fewer than `keep_calls` calls left for the hour: the last
-reading stays.
+One query per repository, one more per 60 open pull requests past the first 60, and none once the account has fewer
+than `keep_calls` points left for the hour: the last reading stays. The reading says what the pass cost.
 """
 
 from __future__ import annotations
@@ -17,7 +17,10 @@ import argparse
 import datetime as dt
 import fnmatch
 import json
+import math
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -37,16 +40,23 @@ DEFAULTS = {
 }
 FEW = 8                     # under this many pull requests, a share or a range is not said
 FEW_RUNS = 15               # under this many timed test runs, the tests' times are not said
+PAGES = 5                   # of 60 open pull requests; past them the row says how many were read
+CALL_SECONDS = 60           # one call that lasts longer is given up: that repository is not read
+SHARE = 1000                # points an hour the board may take when it is read again and again: a fifth of GitHub's 5,000
 
-QUERY = """query($o:String!,$n:String!,$opened:String!,$closed:String!){ rateLimit{remaining}
+OPEN = """totalCount pageInfo{hasNextPage endCursor}
+   nodes{number isDraft mergeable files(first:50){nodes{path}}}"""
+MORE = """query($o:String!,$n:String!,$after:String!){ rateLimit{cost remaining} repository(owner:$o,name:$n){
+  open:pullRequests(states:OPEN,first:60,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){%s}}}""" % OPEN
+
+QUERY = """query($o:String!,$n:String!,$opened:String!,$closed:String!){ rateLimit{cost remaining}
  opened:search(type:ISSUE,query:$opened){issueCount} closed:search(type:ISSUE,query:$closed){issueCount}
  repository(owner:$o,name:$n){ url
-  open:pullRequests(states:OPEN,first:60,orderBy:{field:CREATED_AT,direction:DESC}){totalCount
-   nodes{number isDraft mergeable files(first:50){nodes{path}}}}
+  open:pullRequests(states:OPEN,first:60,orderBy:{field:CREATED_AT,direction:DESC}){%s}
   merged:pullRequests(states:MERGED,first:60,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{createdAt mergedAt
    commits(last:1){nodes{commit{committedDate status{contexts{description createdAt}}
     checkSuites(first:8){nodes{createdAt checkRuns(first:20){nodes{startedAt completedAt conclusion}}}}}}}}}
- }}"""
+ }}""" % OPEN
 
 
 # ---------------------------------------------------------------- rules (no command: test_departures.py)
@@ -94,7 +104,7 @@ def judge(row: dict, opts: dict) -> tuple[str, list[str]]:
     t = row["tests"] or {}
     level = {k: 0 if v is None else sum(v >= x for x in opts["limits"][k])
              for k, v in (("lead", (row["lead"] or {}).get("median") if row["closed"] else None), ("wait", t.get("wait_high")), ("run", t.get("run")))}
-    ready = row["open"] - row["drafts"]
+    ready = row["read"] - row["drafts"]
     crossed = ready >= FEW and row["crossing"] / ready >= opts["crossing"]
     grows = row["opened"] - row["closed"] >= opts["growth"]
     why = [code for code, on in (("no_room", level["wait"] == 2), ("long_tests", level["run"] == 2),
@@ -115,6 +125,7 @@ def row_of(name: str, data: dict, opts: dict, shared: list[str], ci_says_nothing
              for x in test_times(c["commit"], opts["duration"], jobs=not ci_says_nothing)]
     row = {
         "repo": name, "url": repo["url"], "open": repo["open"]["totalCount"],
+        "read": len(opened),       # fewer than `open`: the drafts, conflicts and crossings are those of the ones read
         "drafts": sum(p["isDraft"] for p in opened),
         "conflicts": sum(p["mergeable"] == "CONFLICTING" and not p["isDraft"] for p in opened),
         "crossing": len(tower.find_overlaps(prs, shared)),
@@ -148,14 +159,53 @@ def active(doc: dict, source: str, most: int, alone: bool = True) -> list[str]:
 
 # ---------------------------------------------------------------- reading
 
+def run(cmd: list[str]) -> tuple[int, str]:
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=CALL_SECONDS,
+                           shell=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, type(e).__name__
+    return p.returncode, p.stdout
+
+
+def floor_minutes(cost: int) -> int:
+    """How often the board may be read at most, from what this pass cost, to stay under SHARE points an hour."""
+    return max(5, math.ceil(cost * 60 / SHARE))
+
+
 def ask(cmd: list[str], host: str) -> dict | None:
     if host:
         cmd = [*cmd[:2], "--hostname", host, *cmd[2:]]
-    code, out = tower.run(cmd)
+    code, out = run(cmd)
     try:
         return None if code else json.loads(out)
     except ValueError:
         return None
+
+
+def fetch(name: str, since: str, host: str, spent: dict) -> dict:
+    """One repository's data, its open pull requests read to the last page (PAGES at most). Raises when the host answers
+    anything else than what was asked: the caller counts that repository as not read. `spent` keeps the points."""
+    owner, repo = name.split("/", 1)
+
+    def query(text: str, **values: str) -> dict:
+        cmd = ["gh", "api", "graphql", "-f", "query=" + text, "-f", "o=" + owner, "-f", "n=" + repo]
+        for k, v in values.items():
+            cmd += ["-f", f"{k}={v}"]
+        data = ask(cmd, host)["data"]
+        limit = data.get("rateLimit") or {}         # a host without limits answers null
+        spent["cost"] += limit.get("cost") or 0
+        spent["remaining"] = limit.get("remaining", spent["remaining"])
+        return data
+
+    data = query(QUERY, opened=f"repo:{name} is:pr created:>={since}", closed=f"repo:{name} is:pr closed:>={since}")
+    first = page = data["repository"]["open"]
+    for _ in range(PAGES - 1):
+        if not page["pageInfo"]["hasNextPage"]:
+            break
+        page = query(MORE, after=page["pageInfo"]["endCursor"])["repository"]["open"]
+        first["nodes"] += page["nodes"]
+    return data
 
 
 def main() -> int:
@@ -177,38 +227,38 @@ def main() -> int:
             silent.setdefault(r["repo"], "l’hébergeur refuse de lancer les jobs")
     since = (NOW - dt.timedelta(days=opts["days"])).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    rows, errors, tried = [], [], 0
+    rows, errors, tried, cost = [], [], 0, 0
     hosts = [s for s in cfg["sources"] if s["type"] == "github"]
     for src in hosts:
         host = src.get("host", "")
         left = ask(["gh", "api", "rate_limit"], host)
-        remaining = left["resources"]["graphql"]["remaining"] if left else None
+        try:
+            spent = {"cost": 0, "remaining": left["resources"]["graphql"]["remaining"]}
+        except (KeyError, TypeError):
+            spent = {"cost": 0, "remaining": None}
         for name in active(doc, src["name"], opts["max_repos"], alone=len(hosts) == 1):
-            if remaining is not None and remaining < opts["keep_calls"]:
-                print(f"{src['name']}: {remaining} calls left for the hour, {opts['keep_calls']} are kept: stopped, the last reading stays")
+            if spent["remaining"] is not None and spent["remaining"] < opts["keep_calls"]:
+                print(f"{src['name']}: {spent['remaining']} points left for the hour, {opts['keep_calls']} are kept: stopped, the last reading stays")
                 return 0
             tried += 1
-            owner, repo = name.split("/", 1)
-            got = ask(["gh", "api", "graphql", "-f", "query=" + QUERY, "-f", "o=" + owner, "-f", "n=" + repo,
-                       "-f", f"opened=repo:{name} is:pr created:>={since}", "-f", f"closed=repo:{name} is:pr closed:>={since}"], host)
-            data = (got or {}).get("data")
-            if not data or not data.get("repository"):
-                errors.append(f"{name} : non lu")
-                continue
-            remaining = data["rateLimit"]["remaining"]
             quiet = next((why for m, why in silent.items() if fnmatch.fnmatch(name, m)), "")
-            rows.append(row_of(name, data, opts, cfg.get("shared_files", []), quiet))
+            try:
+                rows.append(row_of(name, fetch(name, since, host, spent), opts, cfg.get("shared_files", []), quiet))
+            except (KeyError, TypeError, ValueError, AttributeError):   # an answer cut short, or of another shape
+                errors.append(f"{name} : non lu")
+        cost += spent["cost"]
     if tried and not rows:
         print("no repository could be read: the last reading stays")
         return 1
     rank = {"stuck": 0, "watch": 1, "ok": 2}
     rows.sort(key=lambda r: (rank[r["state"]], -r["open"], r["repo"]))
-    text = json.dumps({"at": NOW.isoformat(), "days": opts["days"], "limits": opts["limits"], "repos": rows,
+    text = json.dumps({"at": NOW.isoformat(), "days": opts["days"], "limits": opts["limits"], "cost": cost,
+                       "floor_minutes": floor_minutes(cost), "repos": rows,
                        "errors": errors}, ensure_ascii=False, indent=1)
-    part = out / "departures.json.tmp"      # the server may read while this writes: the file changes in one go
+    part = out / f"departures.{os.getpid()}.tmp"    # changed in one go: the server may read it, another pass may write it
     part.write_text(text, encoding="utf-8")
     part.replace(out / "departures.json")
-    print(f"departures: {len(rows)} repositories, {sum(r['state'] == 'stuck' for r in rows)} stuck, {len(errors)} not read")
+    print(f"departures: {len(rows)} repositories, {sum(r['state'] == 'stuck' for r in rows)} stuck, {len(errors)} not read, {cost} points")
     return 0
 
 

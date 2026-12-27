@@ -542,14 +542,14 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         : `Aucun bouchon sur ${d.repos.length} dépôts actifs.`);
       const bar = (parts, max) => '<span class="dbar">' + parts.map(([v, c]) => v ? `<i style="width:${v / max * 100}%;background:var(${c})"></i>` : '').join('') + '</span>';
       put('depgrid', `<tr><th>Dépôt</th><th>État</th><th>PR ouvertes</th><th>Tests : attente, puis durée</th><th>De l’ouverture à la fusion</th><th>Entrées, sorties en ${nb(d.days)} j</th><th>File vidée</th></tr>` +
-        d.repos.map(r => { const s = DEP[r.state] || DEP.ok, t = r.tests, net = r.opened - r.closed, free = Math.max(0, r.open - r.drafts - r.conflicts - r.crossing);
+        d.repos.map(r => { const s = DEP[r.state] || DEP.ok, t = r.tests, net = r.opened - r.closed, read = r.read ?? r.open, free = Math.max(0, read - r.drafts - r.conflicts - r.crossing), unread = Math.max(0, r.open - read);
           return `<tr data-lane="${esc(r.repo)}"><td><a href="${href(r.url)}">${esc(sh(r.repo))}</a></td><td class="dstate ${esc(r.state)}"><i aria-hidden="true">${s[0]}</i> ${s[1]}${r.why.length ? `<br><small>${esc(why(r))}</small>` : ''}</td>` +
-          `<td>${bar([[free, '--c-free'], [Math.max(0, r.open - r.drafts - r.conflicts - free), '--c-ordered'], [r.conflicts, '--c-conflict'], [r.drafts, '--c-draft']], top)}${nb(r.open)}${r.crossing ? `, dont ${nb(r.crossing)} qui se croisent` : ''}</td>` +
+          `<td>${bar([[free, '--c-free'], [Math.max(0, read - r.drafts - r.conflicts - free), '--c-ordered'], [r.conflicts, '--c-conflict'], [r.drafts, '--c-draft'], [unread, '--line']], top)}${nb(r.open)}${r.crossing ? `, dont ${nb(r.crossing)} qui se croisent` : ''}${unread ? `<br><small>${nb(read)} lues sur ${nb(r.open)} : le reste n’est pas trié</small>` : ''}</td>` +
           `<td>${t ? bar([[t.wait, '--s-gesture'], [t.run, '--c-ci_run']], long) + `${dur(t.wait)}, puis ${dur(t.run)}<br><small>1 sur 10 attend plus de ${dur(t.wait_high)}</small>` : `<small>non lu : ${esc(r.tests_unread)}</small>`}</td>` +
           `<td>${r.lead ? `${dur(r.lead.median)}<br><small>8 sur 10 : de ${dur(r.lead.low)} à ${dur(r.lead.high)}</small>` : '<small>trop peu de fusions</small>'}</td>` +
           `<td class="num">${nb(r.opened)}, ${nb(r.closed)}<br><small>${net > 0 ? 'file +' + nb(net) : net < 0 ? 'file −' + nb(-net) : 'file stable'}</small></td>` +
           `<td>${r.empty_h == null ? '<small>trop peu de sorties</small>' : r.empty_h ? 'en ' + dur(r.empty_h * 60) : 'vide'}</td></tr>`; }).join(''));
-      put('deplegend', [['--c-free', 'PR libre'], ['--c-ordered', 'change un fichier qu’une autre change aussi'], ['--c-conflict', 'en conflit'], ['--c-draft', 'brouillon'], ['--s-gesture', 'attente des tests'], ['--c-ci_run', 'durée des tests']]
+      put('deplegend', [['--c-free', 'PR libre'], ['--c-ordered', 'change un fichier qu’une autre change aussi'], ['--c-conflict', 'en conflit'], ['--c-draft', 'brouillon'], ...(d.repos.some(r => r.read < r.open) ? [['--line', 'non lue']] : []), ['--s-gesture', 'attente des tests'], ['--c-ci_run', 'durée des tests']]
         .map(([c, l]) => `<span class="meta"><i class="dkey" style="background:var(${c})"></i>${l}</span>`).join(''));
       put('depnote', `Durées médianes. « File vidée » : au rythme de ces ${nb(d.days)} jours, si aucune PR n’entrait. Une prévision pour une PR seule ne tient pas : la fourchette dit où tombent 8 fusions sur 10.` + (d.errors.length ? ' ' + esc(d.errors.join(' ; ')) + '.' : ''));
     }

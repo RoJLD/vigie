@@ -11,7 +11,7 @@ function board(minutes = 10) {
   const file = join(mkdtempSync(join(tmpdir(), "vigie-")), "departures.json");
   const state = { now: 1_800_000_000_000, starts: 0, end: () => {} };
   const ask = refresher({ file, minutes, now: () => state.now, start: (ended) => { state.starts += 1; state.end = ended; } });
-  const write = () => { writeFileSync(file, "{}"); utimesSync(file, state.now / 1000, state.now / 1000); };
+  const write = (doc = '{"floor_minutes": 5}') => { writeFileSync(file, doc); utimesSync(file, state.now / 1000, state.now / 1000); };
   return { ask, state, write };
 }
 
@@ -38,13 +38,25 @@ describe("refresh", () => {
     expect(state.starts).toBe(2);
   });
 
-  it("never goes under five minutes, whatever the setting says", () => {
-    const { ask, state, write } = board(0.1);
-    write();
-    state.now += 4 * MIN;
-    expect(ask()).toBe("fresh");
-    state.now += 2 * MIN;
+  it("does not stay blocked by a start that fails", () => {
+    let now = 1_800_000_000_000;
+    let starts = 0;
+    const ask = refresher({ file: join(tmpdir(), "no-such-board.json"), minutes: 10, now: () => now, start: () => { starts += 1; throw new Error("no log"); } });
+    expect([ask(), ask()]).toEqual(["started", "fresh"]);
+    now += 11 * MIN;
     expect(ask()).toBe("started");
+    expect(starts).toBe(2);
+  });
+
+  it("never goes under what the last pass's cost allows, whatever the setting says", () => {
+    for (const [doc, floor] of [['{"floor_minutes": 5}', 5], ['{"floor_minutes": 24}', 24], ['{"floor_minutes": 0}', 10], ["{}", 10], ["cut sho", 10]] as const) {
+      const { ask, state, write } = board(0.1);
+      write(doc);
+      state.now += (floor - 1) * MIN;
+      expect([doc, ask()]).toEqual([doc, "fresh"]);
+      state.now += 2 * MIN;
+      expect([doc, ask()]).toEqual([doc, "started"]);
+    }
   });
 
   it("is off without a setting, with a broken one and with none for it", () => {
