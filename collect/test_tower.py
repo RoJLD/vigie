@@ -1,5 +1,8 @@
 """python -m unittest test_tower   (no network: the rules only)"""
 
+import datetime as dt
+import json
+import re
 import unittest
 
 import tower
@@ -67,6 +70,54 @@ class Sorting(unittest.TestCase):
 
     def test_no_ci_is_said(self):
         self.assertIn("aucune CI", tower.classify(pr(ci="none"), {}, {}, {})[1])
+
+
+class MergedFlow(unittest.TestCase):
+    """A code host that counts everything and gives 1,000 results a query, as the real one does."""
+
+    def setUp(self):
+        self.run, self.asked, self.merged = tower.run, [], []
+        self.addCleanup(setattr, tower, "run", self.run)
+        tower.run = self.host
+
+    def host(self, cmd, cwd=None):
+        self.asked.append(cmd)
+        a = {x.split("=", 1)[0]: x.split("=", 1)[1] for x in cmd if re.match(r"(q|after)=", x)}
+        lo, hi = re.search(r"merged:(\S+)\.\.(\S+)", a["q"]).groups()
+        hits = [m for m in self.merged if lo <= m[0] <= hi]
+        start = int(a.get("after", 0))
+        end = min(start + 100, len(hits), tower.SEARCH_CAP)
+        return 0, json.dumps({"data": {"search": {
+            "issueCount": len(hits), "pageInfo": {"hasNextPage": end < min(len(hits), tower.SEARCH_CAP), "endCursor": str(end)},
+            "nodes": [{"mergedAt": at, "repository": {"nameWithOwner": repo}} for at, repo in hits[start:end]]}}})
+
+    def merge(self, n, repo, days_ago, first_hour=0, every=20):
+        day = dt.datetime.combine(tower.NOW.date() - dt.timedelta(days=days_ago), dt.time(first_hour), dt.timezone.utc)
+        self.merged += [(f"{day + dt.timedelta(seconds=i * every):%Y-%m-%dT%H:%M:%SZ}", repo) for i in range(n)]
+
+    def test_a_week_past_the_search_limit_is_counted_whole(self):
+        self.merge(30, "me/quiet", 6)
+        for d in range(6):
+            self.merge(400, "me/busy", d)
+        self.assertEqual(tower.github_flow({"owners": ["me"]}), {"me/quiet": [30, 0, 0, 0, 0, 0, 0],
+                                                                "me/busy": [0, 400, 400, 400, 400, 400, 400]})
+
+    def test_a_day_past_the_search_limit_is_cut_and_nothing_is_counted_twice(self):
+        self.merge(2500, "me/busy", 1)
+        self.assertEqual(tower.github_flow({"owners": ["me"]})["me/busy"], [0, 0, 0, 0, 0, 2500, 0])
+
+    def test_a_host_that_stops_answering_gives_no_count_rather_than_a_short_one(self):
+        self.merge(150, "me/app", 0)
+        tower.run = lambda cmd, cwd=None: (1, "") if any(x.startswith("after=") for x in cmd) else self.host(cmd)
+        self.assertIsNone(tower.github_flow({"owners": ["me"]}))
+
+    def test_more_than_the_limit_in_one_minute_is_not_guessed(self):
+        self.merge(1200, "me/app", 0, every=0)
+        self.assertIsNone(tower.github_flow({"owners": ["me"]}))
+
+    def test_the_host_of_the_source_is_the_one_asked(self):
+        tower.github_flow({"owners": ["me"], "host": "ghe.example.org"})
+        self.assertTrue(all(c[2:4] == ["--hostname", "ghe.example.org"] for c in self.asked))
 
 
 class Overlaps(unittest.TestCase):

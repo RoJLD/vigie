@@ -135,9 +135,10 @@ JS = r"""
     [merged, 'Fusionné', 'PR en 7 jours', 'moving'], [ahead, 'Attend une release', 'commits', 'stuck'], [notApplied, 'Pas appliqué ici', 'commits', 'stuck']];
   const worst = Math.max(...stages.slice(0, 2).map(s => s[0]));
   document.getElementById('pipe').innerHTML = stages.map(([v, l, u, k], i) =>
-    `<div class="stage ${k === 'moving' ? 'moving' : (k === 'stuck' && i < 2 && v === worst && v ? 'stuck' : '')}"><div class="n">${i === 3 && v >= 1000 ? '≥ ' : ''}${esc(Number(v).toLocaleString('fr-FR'))}</div><div class="l">${esc(l)}</div><div class="u">${esc(u)}</div></div>`).join('');
+    `<div class="stage ${k === 'moving' ? 'moving' : (k === 'stuck' && i < 2 && v === worst && v ? 'stuck' : '')}"><div class="n">${i === 3 && (D.flow_unread || []).length ? '≥ ' : ''}${esc(Number(v).toLocaleString('fr-FR'))}</div><div class="l">${esc(l)}</div><div class="u">${esc(u)}</div></div>`).join('');
   document.getElementById('pipenote').textContent = (topHolds[0] ? `Le plus gros bouchon : ${topHolds[0][1]} PR derrière un seul geste (${topHolds[0][0]}). ` : '') +
-    'Les unités changent le long de la chaîne : des branches, puis des PR, puis des commits.';
+    'Les unités changent le long de la chaîne : des branches, puis des PR, puis des commits.' +
+    ((D.flow_unread || []).length ? ` Fusions non lues en entier : ${D.flow_unread.join(', ')}.` : '');
 
   // flow: one line per repo
   const per = {};

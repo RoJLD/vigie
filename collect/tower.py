@@ -301,29 +301,55 @@ def convoys(rows: list[dict], overlaps: dict) -> None:
             ready[k]["convoy"], ready[k]["rank"], ready[k]["convoy_size"] = n, rank, len(group)
 
 
-def github_flow(src: dict, days: int = 7) -> dict:
-    """{repo: [merged pull requests per day, oldest day first]} over the last `days` days."""
-    since = (NOW - dt.timedelta(days=days - 1)).strftime("%Y-%m-%d")
-    q = " ".join(f"user:{o}" for o in src["owners"]) + f" is:pr is:merged merged:>={since}"
-    query = ("query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){pageInfo{hasNextPage "
-             "endCursor} nodes{... on PullRequest{mergedAt repository{nameWithOwner}}}}}")
-    flow: dict = {}
-    after = None
-    for _ in range(10):   # the search API stops at 1,000 results: said on the page when reached
-        cmd = ["gh", "api", "graphql", "-f", "query=" + query, "-f", "q=" + q] + (["-f", "after=" + after] if after else [])
+SEARCH_CAP = 1000   # the search API gives the first 1,000 results of a query, however many it counts
+
+FLOW_QUERY = ("query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){issueCount "
+              "pageInfo{hasNextPage endCursor} "
+              "nodes{... on PullRequest{mergedAt repository{nameWithOwner}}}}}")
+
+
+def merged_between(src: dict, start: dt.datetime, end: dt.datetime) -> list[dict] | None:
+    """The pull requests merged from `start` to `end`, both included. A window that holds more than the search gives
+    is cut in two, down to one minute. None when the host did not answer, or when one minute still holds too many."""
+    q = " ".join(f"user:{o}" for o in src["owners"]) + (
+        f" is:pr is:merged merged:{start:%Y-%m-%dT%H:%M:%SZ}..{end:%Y-%m-%dT%H:%M:%SZ}")
+    found, after = [], None
+    while True:
+        cmd = ["gh", "api", "graphql", "-f", "query=" + FLOW_QUERY, "-f", "q=" + q]
+        if src.get("host"):
+            cmd[2:2] = ["--hostname", src["host"]]
+        if after:
+            cmd += ["-f", "after=" + after]
         code, out = run(cmd)
         if code or not out.strip():
-            break
+            return None
         s = json.loads(out)["data"]["search"]
-        for n in s["nodes"]:
-            if n:
-                day = (dt.datetime.fromisoformat(n["mergedAt"].replace("Z", "+00:00")).date()
-                       - (NOW - dt.timedelta(days=days - 1)).date()).days
-                if 0 <= day < days:
-                    flow.setdefault(n["repository"]["nameWithOwner"], [0] * days)[day] += 1
+        if s["issueCount"] > SEARCH_CAP:
+            if end - start < dt.timedelta(minutes=1):
+                return None
+            middle = start + dt.timedelta(seconds=int((end - start).total_seconds()) // 2)
+            before = merged_between(src, start, middle)
+            rest_of_it = merged_between(src, middle + dt.timedelta(seconds=1), end) if before is not None else None
+            return None if rest_of_it is None else before + rest_of_it
+        found += [n for n in s["nodes"] if n]
         if not s["pageInfo"]["hasNextPage"]:
-            break
+            return found
         after = s["pageInfo"]["endCursor"]
+
+
+def github_flow(src: dict, days: int = 7) -> dict | None:
+    """{repo: [merged pull requests per day, oldest day first]} over the last `days` days (UTC). None when they could
+    not all be read: a day cut short would show as a quiet one."""
+    first = (NOW - dt.timedelta(days=days - 1)).date()
+    flow: dict = {}
+    # A day at a time: a busy week goes past what one search gives.
+    for day in range(days):
+        start = dt.datetime.combine(first + dt.timedelta(days=day), dt.time(), dt.timezone.utc)
+        got = merged_between(src, start, start + dt.timedelta(days=1, seconds=-1))
+        if got is None:
+            return None
+        for n in got:
+            flow.setdefault(n["repository"]["nameWithOwner"], [0] * days)[day] += 1
     return flow
 
 
@@ -371,7 +397,7 @@ def render(out: Path, cfg: dict) -> None:
                "alerts": [{k: a.get(k) for k in ("project", "level", "subject", "since_days")}
                           for a in ops.get("worst_alerts", [])]}
     title = cfg.get("title", "Tour de contrôle des PR")
-    data = json.dumps({"security": sec, "runners": run, "ops": ops,"rows": t["rows"], "cats": CATEGORIES, "sources": t["sources"], "flow": t.get("flow", {}),
+    data = json.dumps({"security": sec, "runners": run, "ops": ops,"rows": t["rows"], "cats": CATEGORIES, "sources": t["sources"], "flow": t.get("flow", {}), "flow_unread": t.get("flow_unread", []),
                        "coverage": cov, "train": train, "at": t["at"][:16] + "Z", "title": title},
                       ensure_ascii=False).replace("<", "\\u003c")
     tpl = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
@@ -439,13 +465,18 @@ def main() -> int:
             row["then"], row["then_why"] = classify(p, no_holds, overlaps, cache)
         rows.append(row)
     convoys(rows, overlaps)
-    flow: dict = {}
+    flow, flow_unread = {}, []
     for src in cfg["sources"]:
         if src["type"] == "github":
-            flow.update(github_flow(src))
+            got = github_flow(src)
+            if got is None:
+                flow_unread.append(src["name"])
+            else:
+                flow.update(got)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "tower.json").write_text(json.dumps({"at": NOW.isoformat(), "sources": sources, "flow": flow, "rows": rows},
+    (out / "tower.json").write_text(json.dumps({"at": NOW.isoformat(), "sources": sources, "flow": flow,
+                                                "flow_unread": flow_unread, "rows": rows},
                                                ensure_ascii=False, indent=1), encoding="utf-8")
     with (out / "history.jsonl").open("a", encoding="utf-8") as h:   # one line per run: the trend, later
         counts = {k: sum(r["cat"] == k for r in rows) for k, _ in CATEGORIES}

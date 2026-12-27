@@ -280,6 +280,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     rows: tower ? rows(tower.rows) : [],
     sources: tower ? rows(tower.sources) : [],
     flow: tower && tower.flow && typeof tower.flow === "object" ? tower.flow : {},
+    flow_unread: tower && Array.isArray(tower.flow_unread) ? tower.flow_unread.map(String) : [],
     coverage: coverage(raw.coverage),
     train: train(raw.release_train),
     runners: runners(raw.runners),
