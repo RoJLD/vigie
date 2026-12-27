@@ -14,6 +14,21 @@ function passTrouble(K) {
     ((K.failed || []).length ? ` La dernière collecte a échoué sur : ${K.failed.map((f) => f + (long.has(f) ? " (arrêté, trop long)" : "")).join(", ")}.` : "");
 }
 
+// What waits for the owner: the Console's figure and the way to its list, never the list (Vigie holds none of it).
+async function waiting() {
+  const w = await fetch("/api/waiting", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const told = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  const read = w && w.state === "read", n = read ? w.total : 0, b = read ? w.bands : {};
+  const by = [[b.now, "maintenant"], [b.week, "cette semaine"], [b.later, "plus tard"]].filter(([c]) => c).map(([c, l]) => `${c} ${l}`).join(", ");
+  const why = !w ? "Le serveur de Vigie ne répond pas." : w.state === "off" ? "La Console ne répond pas : démarre-la pour voir le nombre et la liste." : "La Console n'a pas encore donné de nombre.";
+  for (const el of document.querySelectorAll("[data-waiting]")) {
+    el.replaceChildren(told("div", "big", read ? `${n}${w.sure ? "" : " ?"}` : "?"),
+      told("p", "say", !read ? why : (n ? `chose${n > 1 ? "s" : ""} t'attend${n > 1 ? "ent" : ""}` : "Rien ne t'attend") + (by ? ` : ${by}` : "") + "."));
+    if (read && !w.sure) el.append(told("p", "note", "Nombre à vérifier : la dernière lecture de la Console est incomplète."));
+    if (w && /^https?:/.test(w.url)) el.append(Object.assign(told("a", "go", "Ouvrir la liste dans la Console"), { href: w.url }));
+  }
+}
+
 function start(D) {
   D.title = "Vigie";
   const label = Object.fromEntries(D.cats), color = k => `var(--c-${k})`;
@@ -212,7 +227,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
           G2.slowest.slice(0, 3).map(r => li(fr(r.slow), `lents sur « ${esc(r.category)} » (${esc(r.hook)}), jusqu’à ${esc(Math.round(r.max_s || 0))} s`)).join('')
           : li('?', 'ses gardes : non lues')) +
         (RF ? li(fr(RF.total), `refus de ses gardes en ${esc(RF.days)} jours` + (RF.by.length ? ', dont ' + RF.by.slice(0, 3).map(p => `${esc(p.project === '(other folders)' ? 'hors projets' : p.project)} ${fr(p.n)}`).join(', ') : '')) : li('?', 'refus de ses gardes : non lus')) +
-        (D.sessions && D.sessions.queue ? li(fr(D.sessions.queue.total), 'entrées qu’il tient dans ta file') : '') + '</ul>';
+        (D.sessions && D.sessions.queue ? li(fr(D.sessions.queue.total), 'entrées qu’il tient pour toi, tous projets compris') : '') + '</ul>';
       const cmax = Math.max(1, ...calls.map(x => x.weight || 0));
       document.getElementById('engusers').innerHTML = calls.length ? '<ul class="facts">' + calls.slice().sort((a, b) => b.weight - a.weight).map(x =>
         li(fr(x.weight), `<i class="ebar" style="width:${Math.max(3, Math.round(110 * x.weight / cmax))}px;background:var(${x.state === 'waits' ? '--v-phantom' : '--accent'})"></i><a href="#dependances/${encodeURIComponent(x.to)}" style="color:var(--ink)">${esc(x.to)}</a>`)).join('') + '</ul>' +
@@ -333,7 +348,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         fam.map(f => `<tr><td style="text-align:left">${esc(f.name)}</td><td class="num">${esc(f.count)}</td><td class="num">${esc(num(f.cpu))} %</td><td class="num">${go(f.ram_mb)}</td></tr>`).join('');
     }
 
-    // sessions in parallel, and the owner's queue: what the engine says, kept and sorted by the collector
+    // sessions in parallel: what the engine says, kept and sorted by the collector
     const X = D.sessions;
     document.getElementById('ses-panel').hidden = !X;
     if (X) {
@@ -366,17 +381,6 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         : '<p class="meta">Aucune session vivante n’a de PR ouverte.</p>';
       document.getElementById('sesshared').innerHTML = (X.shared || []).length ? '<h3 class="sub">Tenu par plusieurs sessions à la fois</h3>' + X.shared.map(h =>
         `<div class="oline" style="border-left-color:var(--c-conflict)"><b>${esc(h.what)}</b> <span class="meta">${esc(h.kind === 'pr' ? 'PR' : 'item')}</span><br><span class="meta">${h.sessions.map(esc).join(' · ')}</span></div>`).join('') : '';
-      const Q = X.queue, bl = Object.fromEntries(X.bands || []), bc = {now: '--c-conflict', week: '--c-hold', later: '--c-draft'};
-      const kl = {decision: 'décision', action: 'geste', permission: 'permission'};
-      document.getElementById('queuelegend').innerHTML = Q ? (X.bands || []).map(([k, l]) =>
-        `<span class="chip" style="cursor:default"><i style="background:var(${bc[k]})"></i>${esc(l)} <span class="num">${esc(Q.bands[k] || 0)}</span></span>`).join('') : '';
-      document.getElementById('queue').innerHTML = Q ? Q.top.map(e =>
-        `<div class="geste" style="border-left-color:var(${bc[e.band] || '--line'})"><span class="n" style="color:var(${e.unblocks ? '--c-free' : '--muted'})" title="ce que sa réponse libère">${esc(e.unblocks)}</span>` +
-        `<span class="what" style="font-weight:400">${esc(e.title)}</span><span class="then"><span>${esc(e.project)}</span><span>${esc(kl[e.kind] || e.kind)}</span>` +
-        `<span>${esc(bl[e.band] || e.band)}</span>${e.age_days == null ? '' : `<span>depuis ${days(e.age_days)}</span>`}</span></div>`).join('') : '';
-      document.getElementById('queuemeta').textContent = Q
-        ? `${Q.top.length} entrées sur ${Q.total}, lues dans la file du moteur. Le chiffre de gauche est ce que la réponse libère : ${Q.frees} au total.`
-        : 'La file n’a pas été lue.';
     }
 
     const C = D.coverage;
@@ -486,18 +490,11 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     window.addEventListener('hashchange', route);
 
     // home: three questions
-    const Q = D.sessions && D.sessions.queue;
+    const heldPr = sum(Object.values(holds));
     const li =(b, t) => `<li><b>${b}</b>${t}</li>`;
     document.getElementById('home').innerHTML =
-      (Q
-        // the engine's queue was read: what waits on the owner comes from it, the most freeing first
-        ? `<div class="card" style="border-top-color:var(--c-hold)"><h3>Ce qui t'attend</h3><div class="big" style="color:var(--c-hold)">${esc((Q.bands.now || 0) + (Q.bands.week || 0))}</div><ul>` +
-          li(esc((Q.bands.now || 0) + (Q.bands.week || 0)), 'réponses attendues cette semaine, sur ' + esc(Q.total)) +
-          Q.top.slice(0, 3).map(e => li('libère ' + esc(e.unblocks), esc(e.title.length > 84 ? e.title.slice(0, 83) + '…' : e.title))).join('') +
-          topHolds.map(([w, c]) => li(c + ' PR', 'retenue : ' + esc(w))).join('') +
-          `</ul><p class="note">Lu dans la file du moteur.</p><a class="go" href="#sessions">Voir toute la file</a></div>`
-        : `<div class="card" style="border-top-color:var(--c-hold)"><h3>Ce qui t'attend</h3><div class="big" style="color:var(--c-hold)">${topHolds.length}</div><ul>` +
-          (topHolds.map(([w, c]) => li(c + ' PR', esc(w))).join('') || '<li>Aucun geste attendu.</li>') + `</ul><p class="note">Ces gestes sont ceux écrits à la main dans les réglages de la collecte.</p><a class="go" href="#pr">Voir les PR retenues</a></div>`) +
+      `<div class="card" style="border-top-color:var(--c-hold)"><h3>Ce qui t'attend</h3><div class="waiting" data-waiting></div>` +
+        (heldPr ? `<ul>${li(heldPr, `PR retenue${heldPr > 1 ? 's' : ''} par un geste noté dans la collecte`)}</ul><a class="go" href="#pr" style="margin-top:0">Voir les PR retenues</a>` : '') + `</div>` +
       `<div class="card" style="border-top-color:var(--c-free)"><h3>Ce qui peut partir maintenant</h3><div class="big" style="color:var(--c-free)">${n(['free'])}</div><ul>` +
         li(n(['free']), 'PR prêtes, voie libre') + li(n(['ordered']), 'PR prêtes, à passer dans l\'ordre') +
         bigConvoys.map(([r, s]) => li(s, '<span title="Plusieurs PR du même dépôt, prêtes, qui se touchent : à fusionner l’une après l’autre">à la suite</span> dans ' + esc(r))).join('') + `</ul><a class="go" href="#pr">Voir les convois</a></div>` +
@@ -587,7 +584,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       const b = document.getElementById('fluxall'); if (b) b.onclick = () => { showAll = true; grid(); };
     }
     document.getElementById('fluxfilter').addEventListener('input', grid);
-    grid(); route(); lane(true);
+    grid(); route(); lane(true); waiting();
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
@@ -597,6 +594,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     setInterval(() => {
       route();
       if (document.hidden) return;
+      waiting();
       // While the board is in front, the server is asked to read it again once it is old (its setting: src/refresh.ts).
       if (location.hash.split('/')[0] === '#flux') fetch('/api/departures/refresh', { method: 'POST' }).catch(() => undefined);
       fetch('/api/readings', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {

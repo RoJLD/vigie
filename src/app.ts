@@ -6,8 +6,11 @@ import { Hono } from "hono";
 import { health } from "./health.ts";
 import { bottlenecksFile, readingsDir, readings, unitsSetting, type UnitsSetting } from "./readings.ts";
 import { refreshSetting, type Refresh } from "./refresh.ts";
+import { consoleAddress, waiting } from "./waiting.ts";
 
 export interface AppOptions {
+  // The Console's address, which counts and lists what waits for the owner. Without it: where consoleAddress says.
+  console?: string;
   // The folder the collectors write their readings in. Without it: where readingsDir says for this app's folder.
   readings?: string;
   // The state of the units computed elsewhere, read in place of the inventory when recent. Without it: where
@@ -28,8 +31,15 @@ export function createApp(options: AppOptions = {}): Hono {
   const units = options.units === undefined ? unitsSetting(ROOT) : options.units;
   const ranking = options.bottlenecks === undefined ? bottlenecksFile(ROOT) : options.bottlenecks;
   const refresh = options.refresh ?? refreshSetting(ROOT, dir);
+  const consoleAt = options.console ?? consoleAddress(ROOT);
   const app = new Hono();
   app.get("/api/health", (c) => c.json(health()));
+  // How many things wait for the owner, asked of the Console, and where its list is. Apart from the readings, so that a
+  // Console that is off holds nothing up.
+  app.get("/api/waiting", async (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(await waiting(consoleAt));
+  });
   // Everything the page draws, in one read. It names the owner's repositories and where they are least protected:
   // never kept by the page or a proxy.
   app.get("/api/readings", (c) => {

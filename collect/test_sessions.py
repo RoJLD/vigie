@@ -70,24 +70,19 @@ class Repos(unittest.TestCase):
 
 
 class Queue(unittest.TestCase):
-    def test_the_nearest_band_then_what_frees_the_most(self):
+    def test_the_entries_are_counted_never_kept(self):
         q = sessions.queue_of([
-            {"project": "p", "entries": [{"id": "1", "kind": "decision", "title": "later, frees 9", "band": "later",
-                                          "unblocks": 9, "age_days": 1},
-                                         {"id": "2", "kind": "action", "title": "week, frees 1", "band": "week",
-                                          "unblocks": 1, "age_days": 3}]},
-            {"project": "q", "entries": [{"id": "3", "kind": "action", "title": "week, frees 4", "band": "week",
-                                          "unblocks": 4, "age_days": 2}]},
-            {"project": "empty", "entries": []}], 2)
-        self.assertEqual([e["id"] for e in q["top"]], ["3", "2"])
-        self.assertEqual((q["total"], q["frees"], q["bands"]), (3, 14, {"now": 0, "week": 2, "later": 1}))
-        self.assertEqual(q["kinds"], {"action": 2, "decision": 1})
-        self.assertEqual([p["project"] for p in q["projects"]], ["p", "q"])
+            {"project": "p", "entries": [{"id": "1", "title": "Sign it", "band": "later"}, {"id": "2", "title": "Answer it"}]},
+            {"project": "q", "entries": [{"id": "3", "title": "Allow it"}, "not an entry"]},
+            {"project": "empty", "entries": None}])
+        self.assertEqual(q["total"], 3)
+        self.assertEqual(set(q), {"total", "refusals"})
+        self.assertNotIn("Sign it", str(q))
 
     def test_the_refusals_of_the_guards_are_kept_with_their_window(self):
         q = sessions.queue_of([{"project": "p", "days": 28, "guard_refusals": 4, "entries": []},
                                {"project": "q", "days": 28, "guard_refusals": 9, "entries": []},
-                               {"project": "r", "guard_refusals": 0, "entries": []}], 5)
+                               {"project": "r", "guard_refusals": 0, "entries": []}])
         self.assertEqual(q["refusals"], {"total": 13, "days": 28, "by": [{"project": "q", "n": 9}, {"project": "p", "n": 4}]})
 
 

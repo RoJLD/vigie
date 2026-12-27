@@ -13,10 +13,10 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 
 | View | Question it answers |
 |---|---|
-| Aujourd'hui | What waits for me, what can go now, what is wrong |
+| Aujourd'hui | How many things wait for me (the Console lists them), what can go now, what is wrong |
 | Flux | From written code to running code, stage by stage; the departures board (which repository is stuck, and whether its tests lack room or it has grown heavy); then repo by repo (sorted, filtered: made for many repos) |
 | Goulots | What slows the most, in order, with a remedy and who carries it: another tool's ranking, when one is set |
-| Sessions | Who works on what right now, which repository the agents crowd, what waits on the owner and frees the most |
+| Sessions | Who works on what right now, which repository the agents crowd, how many things wait for me |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
 | Releases | The release train: who waits for a tag, who is late, the pins |
 | Dépendances | Every link read between projects: who waits on a release, who must move together, who carries an old copy, who can go on alone |
@@ -66,6 +66,15 @@ collection runs that tool's command in place of `inventory_state.py` when `inven
 
 The Goulots view shows a ranking of bottlenecks written by another tool: name its file in `VIGIE_BOTTLENECKS`, or in
 `bottlenecks` of `data/vigie.json`. Vigie ranks nothing itself; the shape it reads is in `docs/collect/BOTTLENECKS.md`.
+
+## What waits for you
+
+Vigie shows how many things wait for you and a link; the [Console](https://github.com/RoJLD/hub-console) lists them.
+Vigie's server asks the Console for its figure (`GET /api/waiting`) each time a page is opened and each minute after,
+and keeps nothing of it. The Console is looked for at `http://127.0.0.1:8930/`, or at the address in `VIGIE_CONSOLE`,
+or in `console` of `data/vigie.json`. When it does not answer, the page says so and shows « ? », never zero.
+
+The figure is the Console's own, so it covers what the Console covers: the one project it is set to read.
 
 ## The collectors
 
