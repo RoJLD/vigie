@@ -18,6 +18,11 @@ const REFUSED = [
   "https://made-up:x@example.org/kit.git", // gitleaks:allow
   "https://me:made-up@example.org/kit.git", // gitleaks:allow
   "ssh://me:made-up@example.org/kit.git", // gitleaks:allow
+  " https://made-up@example.org/kit.git",
+  "https://example.org/kit.git?t=made-up",
+  "https://example.org/kit.git#made-up",
+  "https://example.org?made-up",
+  "ssh://git@example.org/kit.git?t=made-up",
 ];
 
 describe("setup", () => {
