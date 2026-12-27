@@ -18,13 +18,33 @@ const refuse = (why) => {
   process.exit(2);
 };
 
+/**
+ * Whether a git address carries, or may carry, a token: the address is printed, kept in data/kit.json and given to git on
+ * its command line, so a refused one is never repeated. It is read once its %-escapes are undone.
+ * Guaranteed, by the structure: nothing before the host over http, and no password there in any other form (ssh keeps
+ * its user, git@host); no parameter; no fragment.
+ * A net only, by the look: a part of the path with the form of a token. A value of letters alone, or of less than 16
+ * characters without a known prefix, passes it.
+ */
+function carriesSecret(address) {
+  let plain;
+  try { plain = decodeURIComponent(address); } catch { return true; }
+  if (/[?#%\s]/.test(plain)) return true; // (a % left: escaped twice)
+  // Before the last @, one plain user name of ssh and nothing else: no other scheme, no colon, no second @.
+  const last = plain.lastIndexOf("@");
+  if (last >= 0 && !/^(ssh:\/\/)?[\w.-]+$/i.test(plain.slice(0, last))) return true;
+  if (/gh[a-z]_|github_pat_|gl[a-z]{2,6}-|\bsk-|\bxox[a-z]-|\bAKIA|\bAIza|\beyJ/.test(plain)) return true;
+  // A drawn value: 16 characters or more in one piece, letters and digits mixed.
+  return plain.split(/[^A-Za-z0-9]/).some((piece) => piece.length >= 16 && /\d/.test(piece) && /[A-Za-z]/.test(piece));
+}
+
 const args = process.argv.slice(2);
 const apply = args.includes("--apply");
 const at = args.indexOf("--kit");
 const given = at >= 0 ? args[at + 1] : existsSync(known) ? JSON.parse(readFileSync(known, "utf8")).source : undefined;
 const rest = args.filter((a, i) => a !== "--apply" && a !== "--kit" && (at < 0 || i !== at + 1));
 if (rest.length || !given || given.startsWith("-")) refuse("node setup.mjs --kit <the kit's folder or git address> [--apply]");
-if (/:\/\/[^/@]*:[^/@]*@/.test(given)) refuse("no password in the address: git asks for it, or its credential helper gives it");
+if (!existsSync(given) && carriesSecret(given)) refuse("no token or password in the kit's address: git asks for it, or its credential helper gives it");
 if (Number(process.versions.node.split(".")[0]) < 24) refuse(`Node 24 or later is needed, this one is ${process.versions.node}`);
 const source = existsSync(given) ? resolve(given) : given;
 const { app, kit_commit: commit } = JSON.parse(readFileSync(join(root, "kit.json"), "utf8"));
