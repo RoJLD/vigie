@@ -26,7 +26,8 @@ const refuse = (why) => {
 function carriesSecret(address) {
   let plain;
   try { plain = decodeURIComponent(address); } catch { return true; }
-  if (/[?#\s]/.test(plain) || /^https?:[^@]*@/i.test(plain) || /:\/\/[^/]*:[^/]*@/.test(plain)) return true;
+  // Read as written too: a password's own « / », escaped, would hide it once decoded.
+  if ([address, plain].some((a) => /[?#\s]/.test(a) || /^https?:[^@]*@/i.test(a) || /:\/\/[^/]*:[^/]*@/.test(a))) return true;
   if (/gh[a-z]_|github_pat_|gl[a-z]{2,6}-|\bsk-|\bxox[a-z]-|\bAKIA|\bAIza|\beyJ/.test(plain)) return true;
   // A drawn value: 16 characters or more in one piece, letters and digits mixed.
   return plain.split(/[^A-Za-z0-9]/).some((piece) => piece.length >= 16 && /\d/.test(piece) && /[A-Za-z]/.test(piece));

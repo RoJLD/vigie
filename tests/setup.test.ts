@@ -14,7 +14,7 @@ const said = (address: string) => spawnSync(process.execPath, [SETUP, "--kit", a
 
 describe("setup", () => {
   it("takes no token in the kit's address, and does not repeat it", () => {
-    const refused = [as("https", "sometoken"), as("https", "someone", "word"), as("HTTP", "sometoken"), as("ssh", "git", "sometoken"),
+    const refused = [as("https", "sometoken"), as("https", "someone", "word"), as("HTTP", "sometoken"), as("ssh", "git", "sometoken"), as("ssh", "git", "a%2Fsometoken"),
       "https://sometoken%40example.org/kit.git", "https://example.org/kit.git?key=sometoken", "https://example.org/kit.git#sometoken",
       "https://example.org/kit.git%3Fkey=sometoken", ` ${as("https", "sometoken")}`, `https://example.org/ghp_${HEX.slice(0, 20)}/kit.git`,
       `https://example.org/${HEX.slice(0, 32)}/kit.git`, `git@example.org:${HEX.slice(0, 32)}/kit.git`, "https://example.org/%E0%A4%A/sometoken"];
