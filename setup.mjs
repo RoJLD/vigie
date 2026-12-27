@@ -24,7 +24,7 @@ const at = args.indexOf("--kit");
 const given = at >= 0 ? args[at + 1] : existsSync(known) ? JSON.parse(readFileSync(known, "utf8")).source : undefined;
 const rest = args.filter((a, i) => a !== "--apply" && a !== "--kit" && (at < 0 || i !== at + 1));
 if (rest.length || !given || given.startsWith("-")) refuse("node setup.mjs --kit <the kit's folder or git address> [--apply]");
-if (/:\/\/[^/@]*:[^/@]*@/.test(given)) refuse("no password in the address: git asks for it, or its credential helper gives it");
+if (/^https?:\/\/[^/]*@/i.test(given) || /:\/\/[^/@]*:[^/]*@/.test(given)) refuse("no password or token in the address: git asks for it, or its credential helper gives it");
 if (Number(process.versions.node.split(".")[0]) < 24) refuse(`Node 24 or later is needed, this one is ${process.versions.node}`);
 const source = existsSync(given) ? resolve(given) : given;
 const { app, kit_commit: commit } = JSON.parse(readFileSync(join(root, "kit.json"), "utf8"));
