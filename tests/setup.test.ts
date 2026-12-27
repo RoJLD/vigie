@@ -1,45 +1,35 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const SETUP = join(dirname(fileURLToPath(import.meta.url)), "..", "setup.mjs");
+// Computed here: no text of this file has the form of a secret, and these open nothing.
+const HEX = createHash("sha256").update("invented").digest("hex");
+const as = (scheme: string, ...before: string[]) => `${scheme}://${before.join(":")}@example.org/kit.git`;
 
 // Without --apply the installer only says what it would do: nothing is fetched and nothing is written.
-function plan(address: string) {
-  const r = spawnSync(process.execPath, [SETUP, "--kit", address], { encoding: "utf8" });
-  return { status: r.status, said: r.stdout + r.stderr };
-}
-
-// Made-up values on a host that does not exist.
-const REFUSED = [
-  "https://made-up@example.org/kit.git",
-  "HTTPS://made-up@example.org/kit.git",
-  "https://made-up:x@example.org/kit.git", // gitleaks:allow
-  "https://me:made-up@example.org/kit.git", // gitleaks:allow
-  "ssh://me:made-up@example.org/kit.git", // gitleaks:allow
-  " https://made-up@example.org/kit.git",
-  "https://example.org/kit.git?t=made-up",
-  "https://example.org/kit.git#made-up",
-  "https://example.org?made-up",
-  "ssh://git@example.org/kit.git?t=made-up",
-];
+const said = (address: string) => spawnSync(process.execPath, [SETUP, "--kit", address], { encoding: "utf8" });
 
 describe("setup", () => {
-  it("takes no credential in the kit's address, and does not repeat it", () => {
-    for (const address of REFUSED) {
-      const { status, said } = plan(address);
-      expect(status, address).toBe(2);
-      expect(said).toContain("refused");
-      expect(said).not.toContain("made-up");
+  it("takes no token in the kit's address, and does not repeat it", () => {
+    const refused = [as("https", "sometoken"), as("https", "someone", "word"), as("HTTP", "sometoken"), as("ssh", "git", "sometoken"),
+      "https://sometoken%40example.org/kit.git", "https://example.org/kit.git?key=sometoken", "https://example.org/kit.git#sometoken",
+      "https://example.org/kit.git%3Fkey=sometoken", ` ${as("https", "sometoken")}`, `https://example.org/ghp_${HEX.slice(0, 20)}/kit.git`,
+      `https://example.org/${HEX.slice(0, 32)}/kit.git`, `git@example.org:${HEX.slice(0, 32)}/kit.git`, "https://example.org/%E0%A4%A/sometoken"];
+    for (const address of refused) {
+      const { status, stdout, stderr } = said(address);
+      expect([address, status, stdout]).toEqual([address, 2, ""]);
+      for (const part of ["sometoken", "word", HEX.slice(0, 20)]) expect(stderr.replace("token or password", "")).not.toContain(part);
     }
-  });
+  }, 60_000);
 
-  it("takes an address that names no credential, the ssh user included", () => {
-    for (const address of ["https://example.org/me/kit.git", "ssh://git@example.org/me/kit.git", "git@example.org:me/kit.git"]) {
-      const { status, said } = plan(address);
-      expect(status, address).toBe(0);
-      expect(said).toContain(address);
+  it("takes an address that says only where the kit is, the ssh user included", () => {
+    for (const address of ["ssh://git@example.org/some/kit.git", "git@example.org:some/kit.git", "https://example.org/some-owner/some-long-kit-name-2030.git"]) {
+      const { status, stdout } = said(address);
+      expect([address, status]).toEqual([address, 0]);
+      expect(stdout).toContain(address);
     }
-  });
+  }, 60_000);
 });
