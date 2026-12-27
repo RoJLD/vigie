@@ -74,6 +74,8 @@ describe("app", () => {
     expect(body.at).toBe(tower.at);
     expect(body.rows).toEqual(tower.rows);
     expect(body.flow).toEqual(tower.flow);
+    expect(body.flow_unread).toEqual([]);
+    expect((await read({ tower: { ...tower, flow: {}, flow_unread: ["Host"] } })).flow_unread).toEqual(["Host"]);
     expect(body.missing).not.toContain("tower");
     expect(body.cats[0]).toEqual(["hold", "Attend un geste"]);
   });
