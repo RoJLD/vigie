@@ -10,7 +10,7 @@ python -m unittest test_departures     # the rules, no network
 ```
 
 Run `tower.py` first: the repositories read are those it saw with an open pull request, or with a merge yesterday or
-today. GitHub only.
+today (the open ones alone when several GitHub hosts are set). GitHub only.
 
 ## What it tells apart
 

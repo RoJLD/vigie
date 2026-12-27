@@ -132,13 +132,15 @@ def row_of(name: str, data: dict, opts: dict, shared: list[str], ci_says_nothing
     return row
 
 
-def active(doc: dict, source: str, most: int) -> list[str]:
-    """The source's repositories with an open pull request, or with a merge yesterday or today; the longest queues first."""
+def active(doc: dict, source: str, most: int, alone: bool = True) -> list[str]:
+    """The source's repositories with an open pull request, or with a merge yesterday or today; the longest queues first.
+    The tower's merges do not say which host they come from: with more than one GitHub source (`alone` false) they are
+    left out, so that a repository's name is never sent to a host that is not its own."""
     n: dict = {}
     for r in doc.get("rows", []):
         if r.get("source") == source and r.get("cat") != "branch":
             n[r["repo"]] = n.get(r["repo"], 0) + 1
-    for repo, days in (doc.get("flow") or {}).items():
+    for repo, days in (doc.get("flow") or {}).items() if alone else ():
         if sum(days[-2:]):
             n.setdefault(repo, 0)
     return sorted(n, key=lambda r: (-n[r], r))[:most]
@@ -176,11 +178,12 @@ def main() -> int:
     since = (NOW - dt.timedelta(days=opts["days"])).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     rows, errors, tried = [], [], 0
-    for src in (s for s in cfg["sources"] if s["type"] == "github"):
+    hosts = [s for s in cfg["sources"] if s["type"] == "github"]
+    for src in hosts:
         host = src.get("host", "")
         left = ask(["gh", "api", "rate_limit"], host)
         remaining = left["resources"]["graphql"]["remaining"] if left else None
-        for name in active(doc, src["name"], opts["max_repos"]):
+        for name in active(doc, src["name"], opts["max_repos"], alone=len(hosts) == 1):
             if remaining is not None and remaining < opts["keep_calls"]:
                 print(f"{src['name']}: {remaining} calls left for the hour, {opts['keep_calls']} are kept: stopped, the last reading stays")
                 return 0

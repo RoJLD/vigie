@@ -100,6 +100,8 @@ class Active(unittest.TestCase):
         doc = {"rows": rows, "flow": {"me/c": [0, 0, 0, 0, 0, 1, 0], "me/old": [9, 0, 0, 0, 0, 0, 0]}}
         self.assertEqual(dep.active(doc, "H", 9), ["me/b", "me/a", "me/c"])
         self.assertEqual(dep.active(doc, "H", 1), ["me/b"])
+        # two hosts: a merge does not say whose it is, so its repository is asked of neither
+        self.assertEqual(dep.active(doc, "H", 9, alone=False), ["me/b", "me/a"])
 
 
 class Pass(unittest.TestCase):
