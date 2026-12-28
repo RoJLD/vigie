@@ -277,12 +277,249 @@ class Sources(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual([(s["count"], s["error"], bool(s.get("off"))) for s in sources], [(0, "", True)] * 2)
 
-    def test_one_set_up_that_has_no_reader_yet_says_so(self):
-        code, sources = self.reading(set_up=True)
+    def test_one_set_up_is_read_by_its_reader_and_one_without_a_reader_says_so(self):
+        a_project = {"codehost": "gitlab", "source": "", "repo": "team/project", "versions": []}
+        with mock.patch.dict(pub.READERS, {"gitlab": lambda src, settings: ([dict(a_project)], "")}, clear=True):
+            code, sources = self.reading(set_up=True)
         self.assertEqual(code, 0)
-        for s in sources:
-            self.assertNotIn("off", s)
-            self.assertTrue(s["error"])
+        by = {s["type"]: s for s in sources}
+        self.assertEqual((by["gitlab"]["count"], by["gitlab"]["error"]), (1, ""))
+        self.assertEqual((by["forgejo"]["count"], by["forgejo"]["error"]), (0, pub.NOT_YET))
+        self.assertFalse(any("off" in s for s in sources))
+
+
+def answers(table):
+    """A code host made of invented answers: get(path) -> the answer of the longest key the path holds, else 404."""
+    asked = []
+
+    def get(path):
+        asked.append(path)
+        for part in sorted(table, key=len, reverse=True):
+            if path == part[:-1] if part.endswith("$") else part in path:      # « …$ »: the whole path, nothing after
+                got = table[part]
+                return (None, got) if isinstance(got, str) else (got, "")
+        return None, "HTTP 404"
+    return get, asked
+
+
+class GitLab(unittest.TestCase):
+    PROJECT = {"id": 7, "path_with_namespace": "team/project", "web_url": "https://git.example.org/team/project",
+               "visibility": "internal", "archived": False, "default_branch": "main",
+               "forked_from_project": {"path_with_namespace": "upstream/project"},
+               "last_activity_at": pub.NOW.isoformat()}
+    TAGS = [{"name": "v1.1.0", "message": "Version 1.1.0", "target": "tag-object", "created_at": "2026-01-10T10:00:00Z",
+             "commit": {"id": "bbb", "committed_date": "2026-01-10T09:00:00Z"}},
+            {"name": "v1.0.0", "message": "", "target": "aaa", "created_at": None,
+             "commit": {"id": "aaa", "committed_date": "2026-01-01T09:00:00Z"}}]
+    HOST = {
+        "/projects?": [PROJECT],
+        "/repository/tags?": TAGS,
+        "/tags/v1.1.0/signature": {"signature_type": "X509", "verification_status": "verified"},
+        "/releases": [{"tag_name": "v1.1.0", "released_at": "2026-01-10T10:05:00Z", "upcoming_release": False,
+                       "_links": {"self": "https://git.example.org/team/project/-/releases/v1.1.0"},
+                       "description": "words nobody asked for",
+                       "assets": {"links": [{"name": "project-1.1.0.zip", "url": "https://git.example.org/f"}]}}],
+        "/commits/bbb/merge_requests": [{"iid": 4, "state": "merged", "merge_commit_sha": "bbb",
+                                         "merged_at": "2026-01-10T08:59:00Z", "target_branch": "main"}],
+        "/commits/aaa/merge_requests": [],
+        "/commits/bbb/statuses": [{"name": "test", "status": "success", "finished_at": "2026-01-10T09:30:00Z"},
+                                  {"name": "deploy", "status": "running", "finished_at": None},
+                                  {"name": "lint", "status": "failed", "finished_at": "2026-01-10T09:10:00Z"}],
+        "/commits/aaa/statuses": [],
+        "/packages": [{"name": "project", "package_type": "npm", "version": "1.0.0", "created_at": "2026-01-01T10:00:00Z"},
+                      {"name": "project", "package_type": "npm", "version": "1.1.0", "created_at": "2026-01-10T10:00:00Z"}],
+        "/deployments": [{"environment": {"name": "production"}, "ref": "v1.1.0", "sha": "bbb", "status": "success",
+                          "created_at": "2026-01-10T10:06:00Z"}],
+    }
+
+    def read(self, table=None, settings=None):
+        get, asked = answers({**self.HOST, **(table or {})})
+        rows, err = pub.gitlab({"name": "Other", "type": "gitlab"}, {**pub.DEFAULTS, **(settings or {})}, get)
+        return rows, err, asked
+
+    def test_a_project_in_the_one_shape_of_every_code_host(self):
+        rows, err, _ = self.read()
+        self.assertEqual(err, "")
+        row = rows[0]
+        self.assertEqual({k: row[k] for k in ("codehost", "repo", "url", "visibility", "archived", "fork", "parent", "default")},
+                         {"codehost": "gitlab", "repo": "team/project", "url": "https://git.example.org/team/project",
+                          "visibility": "internal", "archived": False, "fork": True, "parent": "upstream/project",
+                          "default": "main"})
+        self.assertEqual([k for k in row if k.endswith("_unread")], [])
+        new, old = row["versions"]
+        self.assertEqual(new, {
+            "tag": "v1.1.0", "commit": "bbb", "date": "2026-01-10T10:00:00Z", "annotated": True,
+            "previous": {"tag": "v1.0.0", "commit": "aaa"}, "signature": "verified",
+            "release": {"draft": False, "upcoming": False, "published_at": "2026-01-10T10:05:00Z",
+                        "url": "https://git.example.org/team/project/-/releases/v1.1.0",
+                        "assets": [{"name": "project-1.1.0.zip"}]},
+            "pull": {"number": 4, "merged_at": "2026-01-10T08:59:00Z", "base": "main"},
+            "checks": [{"name": "deploy", "kind": "status", "conclusion": None, "completed_at": None},
+                       {"name": "lint", "kind": "status", "conclusion": "failure", "completed_at": "2026-01-10T09:10:00Z"},
+                       {"name": "test", "kind": "status", "conclusion": "success", "completed_at": "2026-01-10T09:30:00Z"}]})
+        self.assertEqual((old["signature"], old["release"], old["pull"], old["checks"], old["previous"], old["date"]),
+                         ("light", None, None, [], None, "2026-01-01T09:00:00Z"))
+        self.assertEqual(row["packages"], [{"name": "project", "type": "npm", "visibility": "internal",
+                                            "updated_at": "2026-01-10T10:00:00Z",
+                                            "versions": [{"version": "1.1.0", "published_at": "2026-01-10T10:00:00Z"},
+                                                         {"version": "1.0.0", "published_at": "2026-01-01T10:00:00Z"}]}])
+        self.assertEqual(row["deployments"], [{"environment": "production", "ref": "v1.1.0", "commit": "bbb",
+                                               "at": "2026-01-10T10:06:00Z", "state": "success"}])
+
+    def test_only_reads_are_asked(self):
+        _, _, asked = self.read()
+        self.assertTrue(asked)
+        self.assertTrue(all(a.startswith("/projects") for a in asked))
+
+    def test_an_annotated_tag_without_a_signature_is_unsigned_and_a_failed_call_is_unread(self):
+        rows, _, _ = self.read({"/tags/v1.1.0/signature": "HTTP 404"})
+        self.assertEqual(rows[0]["versions"][0]["signature"], "unsigned")
+        rows, _, _ = self.read({"/tags/v1.1.0/signature": "HTTP 500"})
+        self.assertNotIn("signature", rows[0]["versions"][0])
+        self.assertIn("HTTP 500", rows[0]["versions"][0]["signature_unread"])
+
+    def test_every_call_of_a_project_failed_leaves_no_made_up_answer(self):
+        failed = {k: "HTTP 500" for k in self.HOST if k != "/projects?" and k != "/repository/tags?"}
+        rows, err, _ = self.read(failed)
+        self.assertEqual(err, "")
+        row, v = rows[0], rows[0]["versions"][0]
+        for field in ("signature", "release", "pull", "checks"):
+            self.assertNotIn(field, v)
+            self.assertIn("HTTP 500", v[field + "_unread"])
+        for field in ("packages", "deployments"):
+            self.assertNotIn(field, row)
+            self.assertIn("HTTP 500", row[field + "_unread"])
+
+    def test_tags_that_do_not_come_are_not_no_version(self):
+        rows, _, _ = self.read({"/repository/tags?": "HTTP 500"})
+        self.assertNotIn("versions", rows[0])
+        self.assertIn("HTTP 500", rows[0]["versions_unread"])
+
+    def test_a_code_host_that_does_not_answer_is_an_error_of_the_source(self):
+        rows, err, _ = self.read({"/projects?": "URLError: no route"})
+        self.assertEqual(rows, [])
+        self.assertIn("no route", err)
+
+    def test_a_merge_without_a_merge_commit_and_a_request_that_only_holds_the_commit(self):
+        fast = [{"iid": 5, "state": "merged", "merge_commit_sha": None, "squash_commit_sha": None, "sha": "bbb",
+                 "merged_at": "x", "target_branch": "main"}]
+        self.assertEqual(pub.gitlab_pull(fast, "bbb")[0]["number"], 5)
+        squashed = [{"iid": 6, "state": "merged", "merge_commit_sha": None, "squash_commit_sha": "bbb", "sha": "head"}]
+        self.assertEqual(pub.gitlab_pull(squashed, "bbb")[0]["number"], 6)
+        holds = [{"iid": 8, "state": "merged", "merge_commit_sha": "other", "sha": "bbb"},
+                 {"iid": 9, "state": "opened", "merge_commit_sha": None, "sha": "bbb"}]
+        self.assertEqual(pub.gitlab_pull(holds, "bbb"), (None, ""))
+
+    def test_a_state_this_collector_does_not_know_is_not_guessed(self):
+        got, _ = pub.gitlab_checks([{"name": "odd", "status": "something-new"}])
+        self.assertNotIn("conclusion", got[0])
+        self.assertTrue(got[0]["conclusion_unread"])
+
+    def test_long_lists_are_paged_or_said_unread(self):
+        many = [{"name": f"n{i}", "status": "success"} for i in range(pub.PAGE)]
+        self.assertIsNone(pub.gitlab_checks(many)[0])
+        pages = {"&page=1": [{"name": f"p{i}", "package_type": "npm"} for i in range(pub.PAGE)]}
+        get, _ = answers(pages)
+        rows, whole, _ = pub.paged(get, "/x", 1)
+        self.assertEqual((len(rows), whole), (pub.PAGE, False))
+        self.assertIsNone(pub.gitlab_packages(rows, whole, "private")[0])
+        get, asked = answers({"&page=1": [{"n": i} for i in range(pub.PAGE)], "&page=2": [{"n": "last"}]})
+        rows, whole, _ = pub.paged(get, "/x?y=1", 5)
+        self.assertEqual((len(rows), whole, asked), (pub.PAGE + 1, True, ["/x?y=1&per_page=100&page=1", "/x?y=1&per_page=100&page=2"]))
+
+
+class Forgejo(unittest.TestCase):
+    SRC = {"name": "Other", "type": "forgejo", "url": "https://git.example.org", "repos": ["team/project"]}
+    HOST = {
+        "/repos/team/project$": {"full_name": "team/project", "html_url": "https://git.example.org/team/project",
+                                "private": True, "internal": False, "archived": False, "fork": False, "parent": None,
+                                "default_branch": "main"},
+        # listed by name here, on purpose: the reader must not rely on the order
+        "/repos/team/project/tags": [
+            {"name": "v1.0.0", "id": "aaa", "commit": {"sha": "aaa", "created": "2026-01-01T09:00:00Z"}},
+            {"name": "v1.1.0", "id": "tag-object", "commit": {"sha": "bbb", "created": "2026-01-10T09:00:00Z"}}],
+        "/git/tags/tag-object": {"verification": {"verified": False, "reason": "gpg.error.not_signed_commit", "signature": ""}},
+        "/repos/team/project/releases": [{"tag_name": "v1.1.0", "draft": False, "prerelease": True,
+                                          "published_at": "2026-01-10T10:05:00Z",
+                                          "html_url": "https://git.example.org/team/project/releases/tag/v1.1.0",
+                                          "assets": [{"name": "project-1.1.0.zip", "size": 2048}]}],
+        "/commits/bbb/pull": {"number": 3, "merged": True, "merged_at": "2026-01-10T08:59:00Z",
+                              "merge_commit_sha": "bbb", "base": {"ref": "main"}},
+        "/commits/bbb/status": {"total_count": 2, "statuses": [
+            {"context": "ci / test", "status": "success", "updated_at": "2026-01-10T09:30:00Z"},
+            {"context": "ci / lint", "status": "pending", "updated_at": "2026-01-10T09:10:00Z"}]},
+        "/commits/aaa/status": {"total_count": 0, "statuses": []},
+        "/packages/team": [{"name": "project", "type": "container", "version": "1.1.0",
+                            "created_at": "2026-01-10T10:00:00Z", "repository": {"full_name": "team/project"}},
+                           {"name": "loose", "type": "generic", "version": "1", "created_at": "2026-01-01T10:00:00Z",
+                            "repository": None}],
+    }
+
+    def read(self, table=None, settings=None):
+        get, asked = answers({**self.HOST, **(table or {})})
+        rows, err = pub.forgejo(self.SRC, {**pub.DEFAULTS, **(settings or {})}, get)
+        return rows, err, asked
+
+    def test_a_repository_in_the_one_shape_of_every_code_host(self):
+        rows, err, _ = self.read()
+        self.assertEqual(err, "")
+        row = rows[0]
+        self.assertEqual({k: row[k] for k in ("codehost", "repo", "visibility", "archived", "fork", "parent", "default")},
+                         {"codehost": "forgejo", "repo": "team/project", "visibility": "private", "archived": False,
+                          "fork": False, "parent": None, "default": "main"})
+        new, old = row["versions"]                               # newest first, whatever the order of the list
+        self.assertEqual(new, {
+            "tag": "v1.1.0", "commit": "bbb", "date": "2026-01-10T09:00:00Z", "annotated": True,
+            "previous": {"tag": "v1.0.0", "commit": "aaa"}, "signature": "unsigned",
+            "release": {"draft": False, "prerelease": True, "published_at": "2026-01-10T10:05:00Z",
+                        "url": "https://git.example.org/team/project/releases/tag/v1.1.0",
+                        "assets": [{"name": "project-1.1.0.zip", "size": 2048}]},
+            "pull": {"number": 3, "merged_at": "2026-01-10T08:59:00Z", "base": "main"},
+            "checks": [{"name": "ci / lint", "kind": "status", "conclusion": None, "completed_at": None},
+                       {"name": "ci / test", "kind": "status", "conclusion": "success",
+                        "completed_at": "2026-01-10T09:30:00Z"}]})
+        # no pull request known of the older commit: the code host answers 404, and that is an answer
+        self.assertEqual((old["signature"], old["release"], old["pull"], old["checks"], old["previous"]),
+                         ("light", None, None, [], None))
+        self.assertEqual(row["packages"], [{"name": "project", "type": "container", "visibility": "private",
+                                            "updated_at": "2026-01-10T10:00:00Z",
+                                            "versions": [{"version": "1.1.0", "published_at": "2026-01-10T10:00:00Z"}]}])
+        # this code host keeps no list of deployments: said, never an empty list
+        self.assertNotIn("deployments", row)
+        self.assertTrue(row["deployments_unread"])
+
+    def test_every_call_of_a_repository_failed_leaves_no_made_up_answer(self):
+        failed = {k: "HTTP 500" for k in self.HOST if k not in ("/repos/team/project$", "/repos/team/project/tags")}
+        failed["/commits/aaa/pull"] = "HTTP 500"
+        rows, err, _ = self.read(failed)
+        self.assertEqual(err, "")
+        row, v = rows[0], rows[0]["versions"][0]
+        for field in ("signature", "release", "pull", "checks"):
+            self.assertNotIn(field, v)
+            self.assertIn("HTTP 500", v[field + "_unread"])
+        self.assertNotIn("packages", row)
+        self.assertIn("HTTP 500", row["packages_unread"])
+
+    def test_a_token_that_may_not_list_packages_is_said_with_the_right_to_add(self):
+        rows, _, _ = self.read({"/packages/team": "HTTP 403"})
+        self.assertIn("read:package", rows[0]["packages_unread"])
+
+    def test_a_repository_that_does_not_answer_is_an_error_when_none_does(self):
+        rows, err, _ = self.read({"/repos/team/project$": "HTTP 404"})
+        self.assertEqual(rows, [])
+        self.assertIn("HTTP 404", err)
+
+    def test_one_of_two_that_does_not_answer_is_said_on_its_row(self):
+        get, _ = answers(self.HOST)
+        rows, err = pub.forgejo({**self.SRC, "repos": ["team/project", "team/gone"]}, pub.DEFAULTS, get)
+        self.assertEqual(err, "")
+        self.assertEqual([("repo_unread" in r, "versions" in r) for r in rows], [(False, True), (True, False)])
+
+    def test_a_signature_the_code_host_cannot_check_and_one_it_does_not_speak_of(self):
+        self.assertEqual(pub.forgejo_signature(True, {"verification": {"verified": True}}, ""), ("verified", ""))
+        self.assertEqual(pub.forgejo_signature(True, {"verification": {"verified": False, "reason": "gpg.error.no_gpg_keys_found",
+                                                                      "signature": "-----BEGIN"}}, ""), ("signed", ""))
+        self.assertEqual(pub.forgejo_signature(True, {}, ""), ("unknown", ""))
 
 
 class Lists(unittest.TestCase):

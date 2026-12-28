@@ -56,22 +56,42 @@ or `null` is always an answer of the code host, never a call that failed.
 | `deployments_unread` | the repository is archived or was not pushed within `active_days`; the code host did not answer |
 | `state_unread` (a deployment) | the code host did not answer for its state |
 | `versions_unread` (a package) | the code host gave the package without its versions |
+| `versions_unread` (a repository, GitLab and Forgejo) | the code host did not give its tags |
+| `repo_unread` (Forgejo) | a repository the source names did not answer: not found, or private without a token. The row holds nothing else |
+| `conclusion_unread` (a check, GitLab and Forgejo) | the code host gave a state this collector does not know |
 
 ## Code hosts
 
 | Code host | Read | Access |
 |---|---|---|
 | GitHub | everything above | the `gh` CLI's sign-in; packages need its `read:packages` scope (`gh auth refresh -s read:packages`), without it they are `packages_unread` and the rest is read |
-| Forgejo, Gitea | not yet: the source is listed with why | a read token with `read:repository` and `read:package`, named by `token_env` |
-| GitLab | not yet: the source is listed with why | a token with `read_api`, named by `token_env` |
+| GitLab | the projects the token's owner is a member of | a token with `read_api`, named by `token_env` |
+| Forgejo, Gitea | the repositories the source names in `repos` | a read token with `read:repository`, and `read:package` for the packages, named by `token_env` |
 
-The packages reader follows GitHub's documented API and was not run against a sign-in that may list packages.
+What the three do not say in the same way:
 
-The two other kinds of source are optional. One whose `token_env` names a variable that holds nothing is **off**:
-the reading lists it with `off` and no `error`, so no page has anything to warn about. To turn one on: create a
-read token with the access above on the code host, put it in the environment variable the source's `token_env`
-names (never in a file of this repository), and run the script again. Until its reader exists the source then says
-so in `error`.
+| | GitHub | GitLab | Forgejo |
+|---|---|---|---|
+| A release | `draft`, `prerelease`, files with size and digest | never a draft (`draft: false`), no pre-release (the key is absent), `upcoming` when dated in the future, file names without size | `draft`, `prerelease`, files with size |
+| The pull request of a tag | the one whose merge commit is the tagged commit | the merge request whose merge commit, squashed commit, or last commit when merged without one, is the tagged commit | the one the code host gives for the commit |
+| A check | check runs and statuses, `kind` says which | statuses | statuses |
+| A package's visibility | its own | its project's | its repository's |
+| Deployments | read | read | `deployments_unread`: the code host keeps no such list |
+| An unsigned annotated tag | `unsigned` | `unsigned` (the code host answers that it carries no signature) | `unsigned` |
+
+GitLab and Forgejo are optional. A source whose `token_env` names a variable that holds nothing is **off**: the
+reading lists it with `off` and no `error`, so no page has anything to warn about, and nothing is asked of the
+code host. To turn one on:
+
+1. On the code host, create a token that can only read: `read_api` on GitLab; `read:repository` (and
+   `read:package`) on Forgejo.
+2. Put it in the environment variable the source's `token_env` names, where the collector runs. Never in a file
+   of this repository.
+3. Run `python publications.py`: the source's line says how many repositories it read, or why not.
+
+Not run against a real code host: the GitHub packages reader (no sign-in here may list packages), and the whole
+of the GitLab and Forgejo readers, which follow the documented APIs and are tested on invented answers only. A
+first real run is to be compared with the code host's own pages before its reading is trusted.
 
 ## config.json, optional key `publications`
 
