@@ -156,7 +156,7 @@ describe("app", () => {
     const body = await read({ inventory });
     expect(JSON.stringify(body)).not.toContain("/srv/wiki");
     expect(JSON.stringify(body)).not.toContain("abc123");
-    expect(body.inventory.units[0]).toEqual({ id: "service:wiki@cluster", name: "wiki", on: "cluster", kind: "service", deployer: "argocd", exposure: "internet", via: "tunnel", stage: null, wanted: { kind: "branch", ref: "HEAD" }, running: { state: "ok", why: "Synced", behind: null, read_hours_ago: null } });
+    expect(body.inventory.units[0]).toEqual({ id: "service:wiki@cluster", name: "wiki", on: "cluster", kind: "service", deployer: "argocd", exposure: "internet", via: "tunnel", stage: null, wanted: { kind: "branch", ref: "HEAD" }, running: { state: "ok", why: "Synced", behind: null, read_hours_ago: null, since: null, was: null } });
     expect(body.inventory.unread).toEqual([{ what: "the NAS", why: "no reader" }]);
   });
 
