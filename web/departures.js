@@ -84,16 +84,16 @@ export function departuresBoard({ short }) {
   }
   function table() {
     const top = Math.max(1, ...d.repos.map((r) => r.open)), long = Math.max(1, ...d.repos.map((r) => (r.tests ? r.tests.wait + r.tests.run : 0)));
-    $("depgrid").innerHTML = `<tr><th>Dépôt</th><th>État</th><th>PR ouvertes</th><th>Tests : attente, puis durée</th><th>De l’ouverture à la fusion</th><th>Entrées, sorties en ${nb(d.days)} j</th><th>File vidée</th></tr>` +
+    $("lanegrid").innerHTML = `<tr><th>Dépôt</th><th>État</th><th>PR ouvertes</th><th>Tests : attente, puis durée</th><th>De l’ouverture à la fusion</th><th>Entrées, sorties en ${nb(d.days)} j</th><th>File vidée</th></tr>` +
       d.repos.map((r, i) => row(r, i, top, long)).join("");
   }
-  $("depgrid").addEventListener("click", (e) => {
+  $("lanegrid").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-more]");
     if (!b) return;
     const repo = d.repos[Number(b.dataset.more)].repo;
     if (!opened.delete(repo)) opened.add(repo);
     table();
-    $("depgrid").querySelector(`button[data-more="${Number(b.dataset.more)}"]`).focus();
+    $("lanegrid").querySelector(`button[data-more="${Number(b.dataset.more)}"]`).focus();
   });
 
   // ---- what is picked: one for the two views, and in the address, so that a reload or a link comes back to it
@@ -128,7 +128,7 @@ export function departuresBoard({ short }) {
     if (to === "table") {
       if (picked.number) opened.add(picked.repo);
       if (d) table();
-      const pr = $("depgrid").querySelector(".pr.here");
+      const pr = $("lanegrid").querySelector(".pr.here");
       if (pr) pr.scrollIntoView({ block: "center" });
       return;
     }
@@ -174,7 +174,7 @@ export function departuresBoard({ short }) {
       const stuck = d.repos.filter((r) => r.state === "stuck");
       put("depsum", stuck.length ? `<b>${stuck.length} bouchon${stuck.length > 1 ? "s" : ""}</b> sur ${d.repos.length} dépôts actifs : ${stuck.map((r) => esc(short(r.repo))).join(", ")}.`
         : `Aucun bouchon sur ${d.repos.length} dépôts actifs.`);
-      put("deplegend", [["--c-free", "PR libre"], ["--c-ordered", "change un fichier qu’une autre change aussi"], ["--c-conflict", "en conflit"], ["--c-draft", "brouillon"], ...(d.repos.some((r) => r.read != null && r.read < r.open) ? [["--line", "non lue"]] : []), ["--s-gesture", "attente des tests"], ["--c-ci_run", "durée des tests"]]
+      put("lanelegend", [["--c-free", "PR libre"], ["--c-ordered", "change un fichier qu’une autre change aussi"], ["--c-conflict", "en conflit"], ["--c-draft", "brouillon"], ...(d.repos.some((r) => r.read != null && r.read < r.open) ? [["--line", "non lue"]] : []), ["--s-gesture", "attente des tests"], ["--c-ci_run", "durée des tests"]]
         .map(([c, l]) => `<span class="meta"><i class="dkey" style="background:var(${c})"></i>${l}</span>`).join(""));
       put("depnote", `Durées médianes. « File vidée » : au rythme de ces ${nb(d.days)} jours, si aucune PR n’entrait. Une prévision pour une PR seule ne tient pas : la fourchette dit où tombent 8 fusions sur 10.` + (d.errors.length ? " " + esc(d.errors.join(" ; ")) + "." : ""));
       // a new reading under the eyes of someone: the airport changes, the camera does not move
@@ -193,7 +193,7 @@ export function departuresBoard({ short }) {
       if (!r || !bring) return;
       if (view === "airport") { if (three) { three.select(where().lane, where().plane, true); card(); } return; }
       table();
-      const tr = $("depgrid").querySelector(".pr.here") || $("depgrid").querySelector("tr.here");
+      const tr = $("lanegrid").querySelector(".pr.here") || $("lanegrid").querySelector("tr.here");
       if (tr) tr.scrollIntoView({ block: "center" });
     },
   };

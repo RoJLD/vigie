@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -17,6 +17,16 @@ function folder(files: Record<string, unknown>): string {
 async function read(files: Record<string, unknown>): Promise<any> {
   return (await createApp({ readings: folder(files), units: null }).request("/api/readings")).json();
 }
+
+describe("the page", () => {
+  // Two elements of one name: a view writes into the other's table, and its own stays empty.
+  it("gives each element a name of its own", () => {
+    const page = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
+    const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThan(20);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+});
 
 describe("app", () => {
   it("answers the hub's health check on /api/health", async () => {
