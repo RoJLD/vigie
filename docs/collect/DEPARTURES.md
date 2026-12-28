@@ -41,6 +41,8 @@ repository may set such a status: it says that somebody wrote it, no more. A rev
 **The runway says whose it is**: two white lines for a public repository, a fence for a private one, two ends for a fork.
 The sign and the table say it in words. The hangars at the far end are the repositories without an open pull request.
 
+Past 24 repositories the runways stand in rows of about twenty, one behind the other, the longest queues in front.
+
 **What moves.** When a new reading comes, a plane rolls from where it stood to where it stands now, a new pull request
 lands, a merged one takes off in its colour, one that was closed fades. The white planes play the average pace again.
 
@@ -62,7 +64,8 @@ tool writes (`generated`: lock files, `vendor/`, `dist/`, pictures, snapshots).
 
 The colour stays the state's and the lights the steps': the shape says the size and nothing else. The planes are drawn by
 `web/planes.js`, of no maker and without a mark. Only the first 50 files of a pull request are read: past them its lines
-are said « environ », since a generated file may be left in the count.
+are said « environ », since a generated file may be left in the count. `sizes` takes four different steps; anything else is
+said under the board and the usual ones are kept.
 
 ### The tests of a pull request
 

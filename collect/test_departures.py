@@ -218,6 +218,12 @@ class Pass(unittest.TestCase):
         dep.main()
         self.assertEqual(self.asked, 6)
 
+    def test_a_size_setting_that_is_not_four_steps_is_said_and_left_out(self):
+        for steps, said in (([1, 2, 3, 4], 0), ([1, 2, 3, 4, 5], 1), ([1, 2, 3], 1), ([1, 2, 2, 4], 1), (["a", 2, 3, 4], 1), (50, 1)):
+            (self.out / "c.json").write_text(json.dumps({"sources": [{"name": "H", "type": "github", "owners": ["me"]}], "departures": {"sizes": steps}}))
+            self.assertEqual(dep.main(), 0)
+            self.assertEqual((len(self.board()["errors"]), self.board()["sizes"]), (said, [50, 300, 1000, 5000] if said else [1, 2, 3, 4]))
+
     def test_a_list_that_does_not_come_is_said_and_the_active_ones_are_read(self):
         self.all = None
         self.assertEqual((dep.main(), len(self.board()["repos"]), self.board()["others"], len(self.board()["errors"])), (0, 3, [], 1))

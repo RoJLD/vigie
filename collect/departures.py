@@ -307,6 +307,10 @@ def main() -> int:
     since = (NOW - dt.timedelta(days=opts["days"])).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     rows, others, errors, tried, cost, kept = [], [], [], 0, 0, 0
+    steps = opts["sizes"]
+    if not (isinstance(steps, list) and len(set(map(str, steps))) == 4 and all(type(x) in (int, float) and x > 0 for x in steps)):
+        errors.append("Réglage « sizes » ignoré : il faut quatre seuils différents, pour cinq avions")
+        opts["sizes"] = DEFAULTS["sizes"]
     try:
         before = {r["repo"]: r for r in tower.read_json(out / "departures.json")["repos"]}
     except (ValueError, KeyError, TypeError):       # none yet, or one that cannot be read: every row is made again
