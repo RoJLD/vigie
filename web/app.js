@@ -385,12 +385,12 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         return `<div class="pile"><span class="repo" title="${esc(repo)}">${first ? esc(short(repo)) : ''}</span><span class="track"><b style="width:${Math.round(100 * x.lots / m)}%;background:var(${x.over ? '--c-conflict' : '--accent'})"></b>` +
           (x.cap != null ? `<i style="left:${Math.round(100 * x.cap / m)}%" title="plafond : ${esc(x.cap)}"></i>` : '') + `</span><span class="num">${esc(x.lots)}</span>` +
           `<span class="meta">${esc(x.name ? 'zone « ' + x.name + ' »' : 'tout le dépôt')} : ${esc(x.lots)} lot${x.lots > 1 ? 's' : ''}` +
-          (x.cap == null ? ', pas de plafond' : `, plafond ${esc(x.cap)}` + (x.over ? ` : ${esc(x.over)} de trop` : '')) + `</span></div>`; };
+          (x.cap_state === 'unread' ? ', plafond illisible : on ne sait pas s’il est dépassé' : x.cap == null ? ', pas de plafond' : `, plafond ${esc(x.cap)}` + (x.over ? ` : ${esc(x.over)} de trop` : '')) + `</span></div>`; };
       document.getElementById('seslots').innerHTML = L.state === 'unset' ? '' :
         '<h3 class="sub">Lots ouverts par dépôt, face à leur plafond</h3>' + (L.state === 'unread'
           ? '<p class="meta">Les lots n’ont pas pu être lus : la commande réglée n’a pas répondu.</p>'
           : (L.repos.length ? L.repos.map(r => r.read
-              ? (r.rows.length ? r.rows.map((x, i) => lotRow(r.repo, x, i === 0)).join('') : '')
+              ? r.rows.map((x, i) => lotRow(r.repo, x, i === 0)).join('')
               : `<div class="pile"><span class="repo">${esc(short(r.repo))}</span><span class="track"></span><span class="num">?</span><span class="meta">non lu : on ne sait pas s’il est sous son plafond</span></div>`).join('')
             + '<p class="meta" style="margin:8px 0 0">Un lot est une PR ouverte, brouillon compris. Les plafonds ne sont pas tenus ici : ils viennent de la commande réglée.</p>'
             : '<p class="meta">Aucun dépôt n’a de plafond écrit.</p>'));

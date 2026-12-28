@@ -104,6 +104,7 @@ class Lots(unittest.TestCase):
         busy = doc["repos"][0]
         self.assertEqual([(x["name"], x["cap"], x["lots"], x["over"]) for x in busy["rows"]],
                          [("", None, 9, 0), ("entry", 1, 4, 3)])
+        self.assertEqual([x["cap_state"] for x in busy["rows"]], ["none", "set"])
 
     def test_a_repository_that_was_not_read_is_unknown_never_under(self):
         dark = [r for r in sessions.lots_of(self.ANSWER)["repos"] if r["repo"] == "o/dark"][0]
@@ -122,7 +123,33 @@ class Lots(unittest.TestCase):
                                  "zones": [{"name": "z", "cap": 1, "lots": -1}, "noise", {"name": "y", "lots": True}]},
                                 {"repo": 7, "read": True}, "noise"])
         self.assertEqual(doc["repos"], [{"repo": "o/a", "read": True, "over": 0,
-                                         "rows": [{"name": "", "cap": None, "lots": 2, "over": 0, "pulls": [4]}]}])
+                                         "rows": [{"name": "", "cap": None, "cap_state": "unread", "lots": 2, "over": 0,
+                                                   "pulls": [4]}]}])
+
+    def test_a_ceiling_that_cannot_be_read_is_unknown_never_no_ceiling(self):
+        rows = sessions.lots_of([{"repo": "o/a", "read": True, "whole": {"cap": "3", "lots": 9}, "zones": [
+            {"name": "none", "lots": 9}, {"name": "null", "cap": None, "lots": 9}, {"name": "set", "cap": 3, "lots": 9},
+            {"name": "bool", "cap": True, "lots": 9}, {"name": "neg", "cap": -1, "lots": 9}]}])["repos"][0]["rows"]
+        self.assertEqual([(x["name"], x["cap_state"], x["cap"], x["over"]) for x in rows],
+                         [("", "unread", None, 0), ("none", "none", None, 0), ("null", "none", None, 0),
+                          ("set", "set", 3, 6), ("bool", "unread", None, 0), ("neg", "unread", None, 0)])
+
+    def test_an_answer_of_an_odd_shape_loses_the_lots_never_the_sessions(self):
+        odd = [{"repo": "o/a", "read": True, "whole": {"cap": 1, "lots": 2}, "zones": 3},
+               {"repo": "o/b", "read": True, "whole": {"cap": 1}, "zones": []}]
+        self.assertEqual([(r["repo"], r["read"]) for r in sessions.lots_of(odd)["repos"]], [("o/a", False), ("o/b", False)])
+
+        class Wild(list):
+            def __iter__(self):
+                raise TypeError("a shape nobody foresaw")
+        doc = sessions.reading([raw("a")], [], ST, NOW, raw_lots=Wild([1]))
+        self.assertEqual((doc["lots"]["state"], [s["title"] for s in doc["sessions"]], doc["errors"]),
+                         ("unread", ["a"], [sessions.LOTS_UNREAD]))
+
+    def test_a_folder_that_is_no_text_runs_nothing(self):
+        for cwd in (3, ["x"], "", {"a": 1}):
+            self.assertIsNone(sessions.ask_lots({"cmd": [sys.executable, "-c", "print('[1]')"], "cwd": cwd}, 30), cwd)
+        self.assertEqual(sessions.ask_lots({"cmd": [sys.executable, "-c", "print('[1]')"]}, "soon"), [1])
 
     def test_the_command_is_a_list_of_words_or_nothing_is_run(self):
         self.assertIs(sessions.ask_lots(None, 5), sessions.NOT_ASKED)

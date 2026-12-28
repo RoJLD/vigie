@@ -40,6 +40,7 @@ DEFAULTS = {
     # not asked. A list of words, run as it is, with no shell:
     # {"cmd": ["python", "scripts/lot_caps.py", "--json"], "cwd": "/path/to/where/the/ceilings/are"}
     "lots": None,
+    "lots_timeout": 60,           # its own limit: a command that hangs must not hold the sessions back
     "timeout": 300,
 }
 
@@ -131,14 +132,21 @@ def whole_number(v):
     return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
 
 
+LOTS_UNREAD = "lots non lus : la commande réglée (sessions.lots) n'a pas répondu"
+
+
 def lot_row(raw, name: str):
-    """One line of lots: the whole repository, or a zone of its files. `cap` None: no ceiling was written, so
-    nothing is over. A line without a count is dropped: it says nothing."""
+    """One line of lots: the whole repository, or a zone of its files. A line without a count is dropped.
+    `cap_state` says what is known of the ceiling: `set` (a whole number, in `cap`), `none` (absent or null: no
+    ceiling was written, so nothing is over), `unread` (there is one and it is not a whole number: whether the line
+    is over is unknown, never « no ceiling »)."""
     if not isinstance(raw, dict) or whole_number(raw.get("lots")) is None:
         return None
     lots, cap = raw["lots"], whole_number(raw.get("cap"))
+    state = "set" if cap is not None else "none" if raw.get("cap") is None else "unread"
     pulls = [n for n in raw.get("pulls") or [] if whole_number(n) is not None][:200] if isinstance(raw.get("pulls"), list) else []
-    return {"name": name, "cap": cap, "lots": lots, "over": max(0, lots - cap) if cap is not None else 0, "pulls": pulls}
+    return {"name": name, "cap": cap, "cap_state": state, "lots": lots, "over": max(0, lots - cap) if cap is not None else 0,
+            "pulls": pulls}
 
 
 def lots_of(raw) -> dict:
@@ -153,16 +161,27 @@ def lots_of(raw) -> dict:
     for r in raw:
         if not isinstance(r, dict) or not isinstance(r.get("repo"), str) or not r["repo"]:
             continue
-        if r.get("read") is not True:
+        zones = r.get("zones")
+        rows = [lot_row(r.get("whole"), "")]
+        rows += [lot_row(z, str(z.get("name") or "?")[:80]) for z in zones if isinstance(z, dict)] if isinstance(zones, list) else []
+        rows = [x for x in rows if x]
+        # not read, zones that are no list, or no line with a count: nothing can be said of it, so it is unknown
+        if r.get("read") is not True or (zones is not None and not isinstance(zones, list)) or not rows:
             repos.append({"repo": r["repo"][:120], "read": False, "rows": [], "over": 0})
             continue
-        rows = [lot_row(r.get("whole"), "")]
-        rows += [lot_row(z, str(z.get("name") or "?")[:80]) for z in r.get("zones") or [] if isinstance(z, dict)]
-        rows = [x for x in rows if x]
         repos.append({"repo": r["repo"][:120], "read": True, "rows": rows, "over": sum(x["over"] for x in rows)})
     # the repositories over their ceiling first, then the unknown ones, then by name
     repos.sort(key=lambda r: (-r["over"], r["read"], r["repo"].lower()))
     return {"state": "read", "repos": repos}
+
+
+def lots_safely(raw) -> dict:
+    """lots_of, and `unread` for an answer whose shape it did not foresee: the lots are an optional block, and
+    never the reason the sessions are not written."""
+    try:
+        return lots_of(raw)
+    except Exception:  # noqa: BLE001 - any shape the command may print
+        return {"state": "unread", "repos": []}
 
 
 def reading(raw_sessions, raw_queue, st: dict, now: dt.datetime = NOW, open_prs=None, raw_lots=NOT_ASKED) -> dict:
@@ -185,9 +204,9 @@ def reading(raw_sessions, raw_queue, st: dict, now: dt.datetime = NOW, open_prs=
         doc["queue"] = None
     else:
         doc["queue"] = queue_of([p for p in raw_queue if isinstance(p, dict)])
-    doc["lots"] = lots_of(raw_lots)
+    doc["lots"] = lots_safely(raw_lots)
     if doc["lots"]["state"] == "unread":
-        doc["errors"].append("lots non lus : la commande réglée (sessions.lots) n'a pas répondu")
+        doc["errors"].append(LOTS_UNREAD)
     return doc
 
 
@@ -214,13 +233,18 @@ def ask(brain: dict, args: list[str], timeout: int):
 
 def ask_lots(lots, timeout: int):
     """The lots command's answer; NOT_ASKED without one in the settings, None when it is not a list of words, when
-    it fails or when it prints something else than JSON."""
+    its folder is not a text, when it fails (it must exit 0) or when it prints something else than JSON."""
     if not lots:
         return NOT_ASKED
     cmd = lots.get("cmd") if isinstance(lots, dict) else None
     if not isinstance(cmd, list) or not cmd or not all(isinstance(w, str) and w for w in cmd):
         return None
-    code, out = run(cmd, lots.get("cwd"), timeout)
+    cwd = lots.get("cwd")
+    if cwd is not None and (not isinstance(cwd, str) or not cwd):
+        return None
+    if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
+        timeout = DEFAULTS["lots_timeout"]
+    code, out = run(cmd, cwd, timeout)
     if code:
         return None
     try:
@@ -239,10 +263,11 @@ def main() -> int:
     st = {**DEFAULTS, **cfg.get("sessions", {})}
     brain = st["brain"] or (cfg.get("ops") or {}).get("brain")
     open_prs = open_pull_requests(Path(args.out))
-    raw_lots = ask_lots(st["lots"], st["timeout"])
+    raw_lots = ask_lots(st["lots"], st["lots_timeout"])
     if not brain:
         doc = reading(None, None, st, raw_lots=raw_lots)
-        doc["errors"] = ["le moteur n'a pas été interrogé : réglez la clé sessions.brain (ou ops.brain)"] + doc["errors"][2:]
+        doc["errors"] = (["le moteur n'a pas été interrogé : réglez la clé sessions.brain (ou ops.brain)"]
+                         + [e for e in doc["errors"] if e == LOTS_UNREAD])
     else:
         doc = reading(ask(brain, ["sessions", "--hours", str(st["hours"]), "--no-briefs", "--json"], st["timeout"]),
                       ask(brain, ["queue", "--all", "--json"], st["timeout"]), st, open_prs=open_prs, raw_lots=raw_lots)
