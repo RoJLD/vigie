@@ -24,6 +24,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pr_tests
 import tower
 
 NOW = dt.datetime.now(dt.timezone.utc)
@@ -37,6 +38,7 @@ DEFAULTS = {
     "limits": {"lead": [30, 120], "wait": [20, 60], "run": [10, 30]},
     "crossing": 0.4,        # this share of the ready pull requests changing a file another one changes: watch
     "growth": 10,           # this many more opened than closed in the window: watch
+    **pr_tests.DEFAULTS,    # how a check becomes a category of the page
 }
 FEW = 8                     # under this many pull requests, a share or a range is not said
 FEW_RUNS = 15               # under this many timed test runs, the tests' times are not said
@@ -45,7 +47,9 @@ CALL_SECONDS = 60           # one call that lasts longer is given up: that repos
 SHARE = 1000                # points an hour the board may take when it is read again and again: a fifth of GitHub's 5,000
 
 OPEN = """totalCount pageInfo{hasNextPage endCursor}
-   nodes{number isDraft mergeable files(first:50){nodes{path}}}"""
+   nodes{number title isDraft mergeable createdAt files(first:50){nodes{path}}
+    commits(last:1){nodes{commit{statusCheckRollup{contexts(first:50){totalCount nodes{__typename
+     ... on CheckRun{name status conclusion} ... on StatusContext{context state description}}}}}}}}"""
 MORE = """query($o:String!,$n:String!,$after:String!){ rateLimit{cost remaining} repository(owner:$o,name:$n){
   open:pullRequests(states:OPEN,first:60,after:$after,orderBy:{field:CREATED_AT,direction:DESC}){%s}}}""" % OPEN
 
@@ -115,11 +119,29 @@ def judge(row: dict, opts: dict) -> tuple[str, list[str]]:
     return "stuck" if top == 2 else "watch" if top or crossed or grows else "ok", why
 
 
+def planes_of(repo: dict, meets: dict, name: str, opts: dict, silent: bool, tested: bool) -> list[dict]:
+    """The open pull requests read, each with its state, where its tests are and where it stands (pr_tests.zone_of)."""
+    out = []
+    for p in repo["open"]["nodes"]:
+        with_ = sorted(meets.get(f"{name}#{p['number']}", ()))
+        state = ("draft" if p["isDraft"] else "conflict" if p["mergeable"] == "CONFLICTING" else "crossing" if with_ else "free")
+        last = p["commits"]["nodes"]
+        tests = pr_tests.tests_of(last[0]["commit"]["statusCheckRollup"] if last else None, opts, jobs=not silent)
+        out.append({"number": p["number"], "title": p["title"], "opened_at": p["createdAt"], "state": state,
+                    "meets": with_[:8], "tests": tests})
+    # A repository whose pull requests do get tests: a timed run on a merged one, or a result on an open one.
+    tested = tested or any(p["tests"]["cats"] for p in out)
+    for p in out:
+        p["zone"] = pr_tests.zone_of(p["state"], p["tests"]["state"], tested)
+    return out
+
+
 def row_of(name: str, data: dict, opts: dict, shared: list[str], ci_says_nothing: str = "") -> dict:
     repo = data["repository"]
     opened, merged = repo["open"]["nodes"], repo["merged"]["nodes"]
     prs = [{"repo": name, "number": p["number"], "draft": p["isDraft"], "files": [f["path"] for f in p["files"]["nodes"]]}
            for p in opened]
+    meets = tower.find_overlaps(prs, shared)
     lead = [minutes(when(p["createdAt"]), when(p["mergedAt"])) for p in merged]
     times = [x for p in merged for c in p["commits"]["nodes"]
              for x in test_times(c["commit"], opts["duration"], jobs=not ci_says_nothing)]
@@ -128,7 +150,7 @@ def row_of(name: str, data: dict, opts: dict, shared: list[str], ci_says_nothing
         "read": len(opened),       # fewer than `open`: the drafts, conflicts and crossings are those of the ones read
         "drafts": sum(p["isDraft"] for p in opened),
         "conflicts": sum(p["mergeable"] == "CONFLICTING" and not p["isDraft"] for p in opened),
-        "crossing": len(tower.find_overlaps(prs, shared)),
+        "crossing": len(meets),
         "opened": data["opened"]["issueCount"], "closed": data["closed"]["issueCount"],
         "lead": {"median": share_under(lead, .5), "low": share_under(lead, .1), "high": share_under(lead, .9),
                  "n": len(lead)} if len(lead) >= FEW else None,
@@ -136,6 +158,7 @@ def row_of(name: str, data: dict, opts: dict, shared: list[str], ci_says_nothing
                   "run": share_under([r for _, r in times], .5), "n": len(times)} if len(times) >= FEW_RUNS else None,
         "tests_unread": "" if len(times) >= FEW_RUNS else ci_says_nothing or "trop peu de tests chronométrés",
     }
+    row["prs"] = planes_of(repo, meets, name, opts, bool(ci_says_nothing), bool(times))
     row["state"], row["why"] = judge(row, opts)
     # How long the queue takes to empty at the window's pace if nothing came in. Said only when enough went out.
     ready = row["open"] - row["drafts"]

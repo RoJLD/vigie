@@ -64,9 +64,11 @@ describe("app", () => {
   });
 
   it("gives the departures board, and none of what a reading holds beside it", async () => {
-    const repo = { repo: "me/app", url: "u", state: "stuck", why: ["no_room"], open: 9, drafts: 1, conflicts: 0, crossing: 4, opened: 12, closed: 8, lead: { median: 56 }, tests: { wait: 20 }, tests_unread: "", empty_h: 9.7, files: ["secret/path"] };
+    const repo = { repo: "me/app", url: "u", state: "stuck", why: ["no_room"], open: 9, drafts: 1, conflicts: 0, crossing: 4, opened: 12, closed: 8, lead: { median: 56 }, tests: { wait: 20 }, tests_unread: "", empty_h: 9.7, files: ["secret/path"], prs: [{ number: 3, title: "A change", opened_at: "x", state: "crossing", zone: "control", meets: [4], files: ["secret/path"], tests: { state: "running", cats: [{ name: "Tests", total: 7, done: 6, bad: 0, run: 1, step: "The app's tests", files: [49, 112], seconds: null, raw: "secret/path" }] } }] };
     const body = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [repo] } });
     expect(body.departures.repos[0]).toMatchObject({ repo: "me/app", state: "stuck", why: ["no_room"], empty_h: 9.7 });
+    expect(body.departures.repos[0].prs[0]).toMatchObject({ number: 3, zone: "control", meets: [4], tests: { state: "running", partial: false } });
+    expect(body.departures.repos[0].prs[0].tests.cats[0]).toMatchObject({ done: 6, total: 7, files: [49, 112] });
     expect(JSON.stringify(body)).not.toContain("secret/path");
   });
 
