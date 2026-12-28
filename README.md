@@ -76,6 +76,11 @@ or in `console` of `data/vigie.json`. When it does not answer, the page says so 
 
 The figure is the Console's own, so it covers what the Console covers: the one project it is set to read.
 
+## Asking for merges
+
+On this machine only, and off by default: pick pull requests on the departures board, read a preview, confirm. Vigie
+writes the request in a folder and merges nothing; another tool does it. `docs/MERGES.md` has the setting and the files.
+
 ## The collectors
 
 They are in `collect/`: Python, standard library only, the `gh` CLI for GitHub, `kubectl` (read only) when a cluster
