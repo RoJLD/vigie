@@ -14,6 +14,7 @@ export interface Asked { repo: string; number: number; head: string; explicit: b
 export interface Answer { status: 200 | 400 | 403 | 404 | 409; body: Json }
 
 export const MOST = 10; // pull requests in one request: the most the other tool takes
+const SOON = 10e3; // an answer starts within this long when the other tool is there
 const UNANSWERED = 30 * 60e3; // a request without a preview for this long no longer holds the next one back
 const ID = /^[0-9]{14}-[0-9a-f]{8}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
@@ -111,8 +112,11 @@ export class Merges {
       repo: text(p.repo), number: Number(p.number), order: Number(p.order) || 0, verdict: text(p.verdict), state: text(p.state), why_code: text(p.why_code), why: text(p.why),
     }));
     const state = result ? (text(result.state) || "running") : stopped && !confirmed ? "cancelled" : confirmed ? "confirmed" : !preview ? "asked" : over ? "expired" : "preview";
+    // Nobody at work: nothing has answered for a while, and the other tool's lock is not there either.
+    const since = Date.parse(text((state === "confirmed" ? file(this.path(id, "confirm")) : request)?.at));
+    const waits = state === "asked" || state === "confirmed", working = existsSync(join(this.folder ?? "", ".lock"));
     return {
-      id, state, stopping: stopped && confirmed, at: text(request?.at), expires_at: text(preview?.expires_at), digest: text(preview?.digest),
+      id, working: waits && working, alone: waits && !working && this.now() - since > SOON, state, stopping: stopped && confirmed, at: text(request?.at), expires_at: text(preview?.expires_at), digest: text(preview?.digest),
       enabled: (preview?.limits as Json | undefined)?.enabled !== false, why: text(result?.why),
       asked: list(request?.repos).flatMap((r) => list(r.prs).map((p) => ({ repo: text(r.repo), number: Number(p.number) }))), prs: lines(result ?? preview),
     };

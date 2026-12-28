@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -77,6 +77,23 @@ describe("asking for merges", () => {
     expect(merges.confirm(id, "d1").body.error).toBe("late");
     expect(merges.current()?.state).toBe("confirmed");
     clock.now += 1000;
+  });
+
+  it("says when nobody answers, and when the other tool is at work", () => {
+    const { ask, merges, preview, clock, folder } = desk();
+    const id = String(ask(pr(1)).body.id);
+    expect(merges.current()).toMatchObject({ alone: false, working: false });
+    clock.now += 11e3;
+    expect(merges.current()).toMatchObject({ alone: true, working: false });
+    writeFileSync(join(folder, ".lock"), "1");
+    expect(merges.current()).toMatchObject({ alone: false, working: true });
+    unlinkSync(join(folder, ".lock"));
+    preview(id);
+    expect(merges.current()).toMatchObject({ state: "preview", alone: false });
+    merges.confirm(id, "d1");
+    expect(merges.current()).toMatchObject({ state: "confirmed", alone: false });
+    clock.now += 11e3;
+    expect(merges.current()).toMatchObject({ state: "confirmed", alone: true });
   });
 
   it("never confirms a preview that has expired", () => {

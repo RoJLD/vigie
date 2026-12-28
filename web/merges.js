@@ -9,6 +9,9 @@ const WHY = {
   unknown_mergeable: "GitHub n’a pas encore dit si elle peut fusionner : redemande", author: "son auteur n’est pas dans la liste de confiance", base: "elle ne vise pas la branche principale",
   no_full_ci: "les tests complets n’ont pas tourné sur ce commit", full_ci_running: "ses tests complets tournent encore", full_ci_red: "ses tests complets ont échoué",
   full_ci_stale: "ses tests complets datent d’avant un changement qui la touche", not_read: "elle n’est pas encore relue", read_refused: "sa relecture demande une correction",
+  read_not_comment: "sa relecture ne mène pas à un commentaire de cette PR", read_other_head: "le commentaire de relecture parle d’un autre commit", read_unsigned: "le commentaire de relecture ne dit pas qui l’a écrit",
+  read_own_thread: "elle a été relue par le fil qui l’a écrite", too_many_files: "elle change plus de 100 fichiers : à fusionner à la main",
+  interrupted: "la passe de fusion s’est interrompue avant de la traiter", bad_request: "la demande n’a pas pu être lue",
   version_not_explicit: "une PR de version doit être choisie elle-même", dependabot_not_explicit: "une PR Dependabot doit être choisie elle-même",
   public_repo: "les dépôts publics ne sont pas encore pris en charge", public_check: "le contrôle public ne passe pas", not_listed: "ce dépôt n’accepte pas la fusion sur demande",
   over_limit: "trop de PR dans une demande", unread: "GitHub n’a pas répondu", not_enabled: "la fusion sur demande n’est pas activée", merge_failed: "GitHub a refusé la fusion", stopped: "arrêtée avant son tour",
@@ -30,7 +33,9 @@ export function mergeDesk({ short, find, onChange, onMerged }) {
   let on = false, token = "", most = 10, current = null, closed = "", told = "", sending = false, drawn = "";
   const key = (repo, number) => `${repo}#${number}`;
   const name = (p) => `${esc(short(p.repo))} #${Number(p.number)}`;
-  const reason = (p) => WHY[p.why_code] || esc(p.why || "raison non dite");
+  const reason = (p) => (Object.hasOwn(WHY, p.why_code) ? WHY[p.why_code] : `retenue par la passe de fusion${p.why_code ? ` (code ${esc(p.why_code)})` : ", sans raison donnée"}`);
+  // While an answer is awaited: is someone there to give it?
+  const there = () => (current.alone ? '<p class="t-queued">Pas de réponse : la fenêtre de la passe de fusion ne semble pas ouverte. Ouvre-la, la demande attend.</p>' : current.working ? "<p>La passe de fusion vérifie les PR.</p>" : "<p>En attente de la passe de fusion.</p>");
   const title = (p) => { const x = find(p.repo, p.number); return x ? `<small>${esc(x.title)}</small>` : ""; };
   const button = (act, text, more = "") => `<button class="chip${act === "ask" || act === "confirm" ? " go" : ""}" data-do="${act}"${more}>${text}</button>`;
 
@@ -89,15 +94,15 @@ export function mergeDesk({ short, find, onChange, onMerged }) {
   function progress() {
     const over = !OPEN.includes(current.state), n = current.prs.length, done = current.prs.filter((p) => p.state === "merged").length;
     const waits = current.state === "confirmed", off = over && current.prs.some((p) => p.why_code === "not_enabled");
-    const head = off ? "La fusion sur demande n’est pas activée : rien n’a été fusionné." : waits ? "Confirmée. En attente de la passe de fusion."
-      : !over ? `Fusion en cours : ${done} sur ${n}.` : done ? `${done} PR fusionnée${done > 1 ? "s" : ""} sur ${n}.` : "Rien n’a été fusionné.";
+    const head = off ? "La fusion sur demande n’est pas activée : rien n’a été fusionné." : waits ? "Confirmée."
+      : !over ? `Fusion en cours : ${done} sur ${n}.` : done ? `${done} PR fusionnée${done > 1 ? "s" : ""} sur ${n}.` : n ? "Rien n’a été fusionné." : "La demande n’a pas pu être lue : rien n’a été fusionné.";
     const lines = current.prs.map((p) => { const s = STATE[p.state] || STATE.waiting; return `<li><span class="t-${s[1]}">${s[0]}</span> ${name(p)} : ${s[2]}${p.why_code ? `, ${reason(p)}` : ""}</li>`; });
-    return `<p><b>${head}</b></p>${waits ? "" : `<ul>${lines.join("")}</ul>`}<p>${over ? button("hide", "Fermer") : current.stopping ? "Arrêt demandé, après la PR en cours." : button("stop", "Arrêter après la PR en cours")}</p>`;
+    return `<p><b>${head}</b></p>${waits ? there() : `<ul>${lines.join("")}</ul>`}<p>${over ? button("hide", "Fermer") : current.stopping ? "Arrêt demandé, après la PR en cours." : button("stop", "Arrêter après la PR en cours")}</p>`;
   }
   function draw() {
     const shown = on && current && current.id !== closed && current.state !== "cancelled";
     const body = !on ? "" : !shown ? basket()
-      : current.state === "asked" ? `<p><b>Aperçu demandé pour ${current.asked.length} PR.</b> En attente de la passe de fusion.</p><p>${button("stop", "Annuler")}</p>`
+      : current.state === "asked" ? `<p><b>Aperçu demandé pour ${current.asked.length} PR.</b></p>${there()}<p>${button("stop", "Annuler")}</p>`
         : current.state === "preview" ? preview()
           : current.state === "expired" ? `<p><b>L’aperçu a expiré :</b> rien n’a été fusionné.</p><p>${button("hide", "Fermer")}</p>` : progress();
     const inner = on && told ? `<p class="t-red">${told}</p>${body}` : body;

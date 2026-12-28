@@ -33,7 +33,10 @@ result, which the other tool writes again after each pull request.
 - `explicit` is true for a pull request picked itself, false for one taken with a zone: a version's pull request, or a
   robot's, should leave only in the first case.
 - `limits.enabled` false: the page says that merging on request is not enabled, and has no button to confirm.
-- A request without a preview for 30 minutes no longer holds the next one back. Nothing here starts the other tool.
+- A request without a preview for 30 minutes no longer holds the next one back. Nothing here starts the other tool: when
+  nothing has answered after 10 seconds and its `.lock` is not in the folder, the page says that it does not seem to be
+  open. The request waits.
+- `why_code` is put into words by the page; one it does not know is shown as it is, with a neutral text.
 
 ## What keeps another page, or a slip, from merging
 
