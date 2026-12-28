@@ -10,7 +10,7 @@ import { join } from "node:path";
 export type RefreshState = "off" | "fresh" | "running" | "started";
 export type Refresh = () => RefreshState;
 
-// Minutes, when the reading does not say: 20 repositories cost 140 points (measured), and 10 minutes keep the board under
+// Minutes, when the reading does not say: 20 repositories cost 160 points (measured), and 10 minutes keep the board under
 // a fifth of the 5,000 points an hour that everything on the account shares.
 const FLOOR = 10;
 

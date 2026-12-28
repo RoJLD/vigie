@@ -12,6 +12,35 @@ python -m unittest test_departures     # the rules, no network
 Run `tower.py` first: the repositories read are those it saw with an open pull request, or with a merge yesterday or
 today (the open ones alone when several GitHub hosts are set). GitHub only.
 
+## The two views
+
+The same reading, as a table or as an airport: one runway per repository, one plane per open pull request. The view last
+chosen is kept by the browser. A plane stands where its tests put it (`zone`):
+
+| Zone | Who |
+|---|---|
+| `ready`, by the runway | its tests passed, or its repository has none |
+| `control`, in the hall | its tests are running |
+| `waiting`, behind the hall | no result yet, jobs that wait for a machine, a red result, or a conflict |
+| `parked`, at the far end | a draft |
+
+The hall is as long as the tests last, the strip behind it as long as 1 run in 10 waits. The light over a plane is the
+state of its tests; hovering, clicking or the arrow keys say them by category. The table says the same under each line.
+The airport needs WebGL: without it the table stays. Its library (`web/vendor/three-0.187.0.js`, MIT) is loaded only
+when the view is opened; `docs/VENDOR.md` says how that file is made.
+
+### The tests of a pull request
+
+- The jobs the code host runs (check runs) are read one by one, while they run too, and gathered by their name into
+  `categories` (`[[name, regular expression], ...]`, the first that fits; the others are « Autres vérifications »).
+- Jobs left and not one under way: they wait for a machine (`queued`, an amber light). It is the lack of room this board
+  looks for, so it is never shown as tests running.
+- A commit status is a category of its own, under the name `status_names` gives it (`{"ci/quick": "Suite courte"}`), else
+  its context. While it is pending, a text of the form « step 3 of 7: The bus's tests, 12 of 40 files » is read as where
+  the run is; any other text is not guessed.
+- `not_tests` (globs, `["*review*"]`) are the statuses that test nothing.
+- Where the host refuses to start the jobs, they are not shown: « Tests refusés ».
+
 ## What it tells apart
 
 | Sign | Reads as | Reason code |
@@ -49,9 +78,9 @@ when it is not on the PATH under that name), then start the app again: while the
 this collector once its reading is older than that. Off without the setting; one at a time; what the last run said is
 in `data/departures.log`.
 
-**What it costs.** Measured: 7 points per repository, of GitHub's 5,000 an hour, so 140 for a pass over 20. The query
+**What it costs.** Measured: 8 points per repository, of GitHub's 5,000 an hour, so 160 for a pass over 20. The query
 asks the host for its own cost and the reading keeps it (`cost`). From it the collector writes `floor_minutes`, the
-shortest period that keeps the board under 1,000 points an hour: 9 minutes at 140 points, never under 5. The server
+shortest period that keeps the board under 1,000 points an hour: 10 minutes at 160 points, never under 5. The server
 goes no faster, whatever the setting. Under `keep_calls` points left for the hour nothing is asked, and the last reading
 stays. One call is given up after a minute.
 
@@ -65,12 +94,14 @@ stays. One call is given up after a minute.
 | `duration` | `\bin (\d+) s\b` | where a commit status names the seconds of its run |
 | `limits` | `lead` 30/120, `wait` 20/60, `run` 10/30 | minutes: to watch, stuck |
 | `crossing`, `growth` | 0.4, 10 | to watch |
+| `categories`, `status_names`, `not_tests` | see above | how a check becomes a category |
 
 `shared_files` (the tower's) are left out of the crossings.
 
 ## For another page
 
-- A link to one lane: `#flux/<repository>` (`#flux/me/app`, or its short name), on the machine that runs Vigie.
+- A link to one lane: `#flux/<repository>` (`#flux/me/app`, or its short name), or to one pull request:
+  `#flux/<repository>/<number>`, on the machine that runs Vigie.
 - The reading itself: `departures.json`, in the readings folder. `repo`, `state` and `why` are enough to colour a
   repository elsewhere. It names private repositories: it stays on the machine, never in a published page. `at` says
   how old it is.
@@ -81,5 +112,10 @@ stays. One call is given up after a minute.
 { "at", "days", "limits", "cost", "floor_minutes", "errors": ["me/app : non lu"],
   "repos": [{"repo", "url", "state": "stuck|watch|ok", "why": [code], "open", "read", "drafts", "conflicts", "crossing",
              "opened", "closed", "lead": {"median", "low", "high", "n"} | null,
-             "tests": {"wait", "wait_high", "run", "n"} | null, "tests_unread", "empty_h" | null}] }     // minutes, but empty_h
+             "tests": {"wait", "wait_high", "run", "n"} | null, "tests_unread", "empty_h" | null,          // minutes, but empty_h
+             "prs": [{"number", "title", "opened_at", "state": "free|crossing|conflict|draft", "meets": [number],
+                      "zone": "ready|control|waiting|parked",
+                      "tests": {"state": "green|red|running|queued|none|refused", "partial",
+                                "cats": [{"name", "total", "done", "bad", "run", "step", "files": [done, all] | null,
+                                          "seconds"}]}}]}] }
 ```

@@ -279,6 +279,12 @@ function bottlenecks(file: string | null): Json {
   };
 }
 
+// Where one pull request's tests are, category by category.
+function planeTests(value: unknown): Json {
+  const t = (value && typeof value === "object" ? value : {}) as Json;
+  return { state: t.state ?? "none", partial: Boolean(t.partial), cats: rows(t.cats).map((c) => pick(c, ["name", "total", "done", "bad", "run", "step", "files", "seconds"])) };
+}
+
 // The departures board: per active repository its queue, its times and what they say.
 function departures(d: Json | null): Json | null {
   if (!d) return null;
@@ -287,6 +293,11 @@ function departures(d: Json | null): Json | null {
     repos: rows(d.repos).map((r) => ({
       ...pick(r, ["repo", "url", "state", "open", "read", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h"]),
       why: Array.isArray(r.why) ? r.why.map(String) : [],
+      prs: rows(r.prs).map((p) => ({
+        ...pick(p, ["number", "title", "opened_at", "state", "zone"]),
+        meets: Array.isArray(p.meets) ? p.meets.map(Number) : [],
+        tests: planeTests(p.tests),
+      })),
     })),
     errors: Array.isArray(d.errors) ? d.errors.map(String) : [],
   };

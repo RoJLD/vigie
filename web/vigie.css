@@ -116,12 +116,36 @@ section.off, .head.off { display: none !important; }
 #depgrid td { white-space: normal; } #depgrid td:first-child, #depgrid .num { white-space: nowrap; } #depgrid .dstate { min-width: 170px; }
 .dkey { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
 .dstate i { font-style: normal; } .dstate.stuck i { color: var(--c-conflict); } .dstate.watch i { color: var(--c-hold); } .dstate.ok i { color: var(--c-free); }
+/* the departures board's two views; the airport's own colours are those of the picture (web/airport.js), day and night */
+.depbar, #depcam { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .depbar { margin-bottom: 12px; } #depcam { margin-left: 12px; } #depcam[hidden] { display: none; }
+#depgrid .more { display: inline-block; width: 24px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; text-align: left; }
+#depgrid .prs > td { padding: 4px 0 12px 24px; } #depgrid .pr { display: grid; grid-template-columns: minmax(180px, 1.3fr) 150px minmax(0, 2.4fr); gap: 4px 14px; padding: 7px 10px; border-top: 1px solid var(--line); }
+#depgrid .pr a { font-weight: 400; overflow-wrap: anywhere; } #depgrid .pr.here { outline: 2px solid var(--accent); }
+.tchip { display: inline-block; border: 1px solid var(--line); border-radius: 12px; padding: 1px 9px; margin: 0 5px 4px 0; }
+.t-green { color: var(--c-free); } .t-red { color: var(--c-conflict); } .t-running { color: var(--c-ci_run); } .t-queued { color: var(--c-hold); } .t-none, .t-refused { color: var(--muted); }
+.p-free { background: #338ced; } .p-crossing { background: #f08238; } .p-conflict { background: #dc3c3d; } .p-draft { background: #8b95a3; }
+#depgrid .p-free { background: var(--c-free); } #depgrid .p-crossing { background: var(--c-ordered); } #depgrid .p-conflict { background: var(--c-conflict); } #depgrid .p-draft { background: var(--c-draft); }
+.dot-green, .dot-running, .dot-queued, .dot-red, .dot-none { border-radius: 50% !important; } .dot-queued { background: #fbb315; } .dot-green { background: #2fc447; } .dot-running { background: #58a6ff; } .dot-red { background: #f06a6b; } .dot-none { background: #8b95a3; }
+.airstage { position: relative; height: min(70vh, 700px); min-height: 420px; border-radius: 10px; overflow: hidden; background: #1b2940; color: #f1f3f6; }
+.airstage canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; } .airstage canvas.on { cursor: pointer; } .airstage canvas.drag { cursor: grabbing; }
+.airstage canvas:focus-visible { outline: 3px solid #58a6ff; outline-offset: -3px; } #depwait { position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center; }
+.airsign { position: absolute; left: 0; top: 0; padding: 3px 8px; border: 1px solid #323c4a; border-radius: 6px; background: #10151de6; color: #f1f3f6; font: 13px/1.25 var(--sans); white-space: nowrap; text-align: center; cursor: pointer; }
+.airsign b { display: block; font-size: 14px; } .many .airsign { padding: 2px 6px; min-height: 26px; font-size: 12px; } .many .airsign b { display: inline; margin-right: 5px; font-size: 12px; } .airsign.here { background: #f1f3f6; color: #10151d; }
+.airzone { position: absolute; left: 0; top: 0; color: #dfe6ef; font-size: 13px; text-shadow: 0 1px 3px #000, 0 0 6px #000; white-space: nowrap; pointer-events: none; }
+.airtip, #depcard { position: absolute; background: #10151df5; border: 1px solid #323c4a; border-radius: 10px; padding: 12px 14px; font-size: 14px; --muted: #a9b1bd; --c-free: #2fc447; --c-conflict: #f06a6b; --c-hold: #fbb315; --c-ci_run: #58a6ff; }
+.airtip { z-index: 3; width: 300px; pointer-events: none; } #depcard { z-index: 2; right: 12px; top: 12px; width: 330px; max-height: calc(100% - 24px); overflow: auto; } .airtip[hidden], #depcard[hidden], .airstage [hidden] { display: none; }
+.airstage h3 { margin: 0 26px 4px 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; } .airstage p { margin: 6px 0 0; } .airstage .meta, .airstage small { color: #a9b1bd; } #depcard a { color: #8fc2ff; }
+#depcard .close { position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; } .airstage .thead { margin-top: 6px; }
+.airsign .dstate.stuck i, #depcard .dstate.stuck i { color: #f06a6b; } .airsign .dstate.watch i { color: #fbb315; } .airsign .dstate.ok i { color: #2fc447; }
+.tcat { display: grid; grid-template-columns: 18px 1fr auto; gap: 0 6px; margin-top: 7px; align-items: baseline; } .tcat small { grid-column: 2 / 4; }
+.tbar { grid-column: 2 / 4; display: flex; gap: 1px; height: 6px; margin-top: 3px; border-radius: 3px; overflow: hidden; background: #39434f; } .tbar i { height: 100%; background: currentColor; }
+@media (max-width: 760px) { #depcard { left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-height: 48%; } .airtip, .airzone { display: none; } #depgrid .pr { grid-template-columns: 1fr; } #depcam { margin-left: 0; } }
 .bub { display: inline-block; border-radius: 50%; vertical-align: middle; margin-right: 6px; }
 #fluxfilter, #depfilter { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink); width: min(320px, 100%); }
 #fluxfilter:focus-visible, #depfilter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mock { font-size: 12px; color: var(--muted); border: 1px dashed var(--line); border-radius: 4px; padding: 2px 8px; }
 @media (max-width: 760px) {
-  .shell { grid-template-columns: 1fr; }
+  .shell { grid-template-columns: minmax(0, 1fr); } .sidecol { min-width: 0; }
   nav.side { position: static; height: auto; flex-direction: row; overflow-x: auto; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
   nav.side .brand { display: none; } nav.side a { white-space: nowrap; }
   nav.side a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--accent); }

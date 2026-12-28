@@ -1,6 +1,8 @@
 // Vigie's page: one read of its own server (/api/readings: what the collectors left as files), drawn as views.
 // Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
 // with the server off it says so and shows nothing old.
+import { departuresBoard } from "/departures.js";
+
 const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", inventory: "l'inventaire", machine: "la charge de la machine", departures: "le tableau des départs", bottlenecks: "le classement des goulots" };
 
 // What went wrong in the last collection, in sentences: empty when nothing did.
@@ -539,46 +541,10 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       'Les unités changent le long de la chaîne : des branches, puis des PR, puis des commits.' +
       ((D.flow_unread || []).length ? ` Fusions non lues en entier : ${D.flow_unread.join(', ')}.` : '');
 
-    // flow: the departures board, one line per active repository, the stuck ones first
-    const DEP = {stuck: ['■', 'Bouchon'], watch: ['▲', 'À surveiller'], ok: ['●', 'Fluide']};
-    const WHY = {no_room: 'les tests attendent une place', long_tests: 'les tests sont longs', same_files: 'des PR prêtes changent les mêmes fichiers',
-      grows: 'il entre plus de PR qu’il n’en sort', slow: 'les PR restent ouvertes longtemps, cause non mesurée'};
-    const nb = (x, d = 0) => Number(x).toLocaleString('fr-FR', {maximumFractionDigits: d});
-    const dur = m => m == null ? '?' : m < 1 ? '< 1 min' : m < 90 ? nb(m) + ' min' : m < 2880 ? nb(m / 60, m < 600 ? 1 : 0) + ' h' : nb(m / 1440) + ' j';
-    function departures(d) {
-      const put = (id, h) => { document.getElementById(id).innerHTML = h; };
-      if (!d) { put('depsum', 'Pas encore de relevé : il est écrit par collect/departures.py, à chaque collecte.'); return; }
-      const stuck = d.repos.filter(r => r.state === 'stuck'), top = Math.max(1, ...d.repos.map(r => r.open));
-      const long = Math.max(1, ...d.repos.map(r => r.tests ? r.tests.wait + r.tests.run : 0));
-      const why = r => r.why.map(w => WHY[w] || w).join(', ');
-      put('depsum', stuck.length ? `<b>${stuck.length} bouchon${stuck.length > 1 ? 's' : ''}</b> sur ${d.repos.length} dépôts actifs : ${stuck.map(r => esc(sh(r.repo))).join(', ')}.`
-        : `Aucun bouchon sur ${d.repos.length} dépôts actifs.`);
-      const bar = (parts, max) => '<span class="dbar">' + parts.map(([v, c]) => v ? `<i style="width:${v / max * 100}%;background:var(${c})"></i>` : '').join('') + '</span>';
-      put('depgrid', `<tr><th>Dépôt</th><th>État</th><th>PR ouvertes</th><th>Tests : attente, puis durée</th><th>De l’ouverture à la fusion</th><th>Entrées, sorties en ${nb(d.days)} j</th><th>File vidée</th></tr>` +
-        d.repos.map(r => { const s = DEP[r.state] || DEP.ok, t = r.tests, net = r.opened - r.closed, read = r.read ?? r.open, free = Math.max(0, read - r.drafts - r.conflicts - r.crossing), unread = Math.max(0, r.open - read);
-          return `<tr data-lane="${esc(r.repo)}"><td><a href="${href(r.url)}">${esc(sh(r.repo))}</a></td><td class="dstate ${esc(r.state)}"><i aria-hidden="true">${s[0]}</i> ${s[1]}${r.why.length ? `<br><small>${esc(why(r))}</small>` : ''}</td>` +
-          `<td>${bar([[free, '--c-free'], [Math.max(0, read - r.drafts - r.conflicts - free), '--c-ordered'], [r.conflicts, '--c-conflict'], [r.drafts, '--c-draft'], [unread, '--line']], top)}${nb(r.open)}${r.crossing ? `, dont ${nb(r.crossing)} qui se croisent` : ''}${unread ? `<br><small>${nb(read)} lues sur ${nb(r.open)} : le reste n’est pas trié</small>` : ''}</td>` +
-          `<td>${t ? bar([[t.wait, '--s-gesture'], [t.run, '--c-ci_run']], long) + `${dur(t.wait)}, puis ${dur(t.run)}<br><small>1 sur 10 attend plus de ${dur(t.wait_high)}</small>` : `<small>non lu : ${esc(r.tests_unread)}</small>`}</td>` +
-          `<td>${r.lead ? `${dur(r.lead.median)}<br><small>8 sur 10 : de ${dur(r.lead.low)} à ${dur(r.lead.high)}</small>` : '<small>trop peu de fusions</small>'}</td>` +
-          `<td class="num">${nb(r.opened)}, ${nb(r.closed)}<br><small>${net > 0 ? 'file +' + nb(net) : net < 0 ? 'file −' + nb(-net) : 'file stable'}</small></td>` +
-          `<td>${r.empty_h == null ? '<small>trop peu de sorties</small>' : r.empty_h ? 'en ' + dur(r.empty_h * 60) : 'vide'}</td></tr>`; }).join(''));
-      put('deplegend', [['--c-free', 'PR libre'], ['--c-ordered', 'change un fichier qu’une autre change aussi'], ['--c-conflict', 'en conflit'], ['--c-draft', 'brouillon'], ...(d.repos.some(r => r.read < r.open) ? [['--line', 'non lue']] : []), ['--s-gesture', 'attente des tests'], ['--c-ci_run', 'durée des tests']]
-        .map(([c, l]) => `<span class="meta"><i class="dkey" style="background:var(${c})"></i>${l}</span>`).join(''));
-      put('depnote', `Durées médianes. « File vidée » : au rythme de ces ${nb(d.days)} jours, si aucune PR n’entrait. Une prévision pour une PR seule ne tient pas : la fourchette dit où tombent 8 fusions sur 10.` + (d.errors.length ? ' ' + esc(d.errors.join(' ; ')) + '.' : ''));
-    }
-    // #flux/<repository>: another page's link straight to one lane of the board, marked and brought into view
-    function lane(show) {
-      const [view, ...rest] = location.hash.split('/');
-      let want = '';
-      try { want = view === '#flux' ? decodeURIComponent(rest.join('/')) : ''; } catch { /* a broken link opens the view */ }
-      for (const tr of document.querySelectorAll('#depgrid tr[data-lane]')) {
-        const on = !!want && (tr.dataset.lane === want || sh(tr.dataset.lane) === want);
-        tr.classList.toggle('here', on);
-        if (on && show) tr.scrollIntoView({block: 'center'});
-      }
-    }
-    departures(D.departures);
-    window.addEventListener('hashchange', () => lane(true));
+    // flow: the departures board, as a table or as an airport (departures.js)
+    const board = departuresBoard({ short: sh });
+    board.draw(D.departures);
+    window.addEventListener('hashchange', () => board.open(true));
 
     // flow: one line per repo
     const per = {};
@@ -600,7 +566,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       const b = document.getElementById('fluxall'); if (b) b.onclick = () => { showAll = true; grid(); };
     }
     document.getElementById('fluxfilter').addEventListener('input', grid);
-    grid(); route(); lane(true); waiting();
+    grid(); route(); board.open(true); waiting();
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
@@ -617,7 +583,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         if (!d || !d.at) return;
         if (stamp(d) !== seen) { location.reload(); return; }
         // the board alone has changed: it is drawn again in place, the page keeps where it was
-        if (d.departures && d.departures.at !== depSeen) { depSeen = AT.departures = d.departures.at; departures(d.departures); route(); lane(false); }
+        if (d.departures && d.departures.at !== depSeen) { depSeen = AT.departures = d.departures.at; board.draw(d.departures); route(); }
       }).catch(() => undefined);
     }, 60000);
   })();

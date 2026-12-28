@@ -28,8 +28,11 @@ def merged(lead, wait=1, run=2, status=False):
     return {"createdAt": at(0), "mergedAt": at(lead), "commits": {"nodes": [{"commit": commit}]}}
 
 
-def opened(n, files, draft=False, mergeable="MERGEABLE"):
-    return {"number": n, "isDraft": draft, "mergeable": mergeable, "files": {"nodes": [{"path": f} for f in files]}}
+def opened(n, files, draft=False, mergeable="MERGEABLE", check=None):
+    rollup = {"contexts": {"totalCount": 1, "nodes": [{"__typename": "CheckRun", "name": "tests", "status": check,
+                                                      "conclusion": "SUCCESS" if check == "COMPLETED" else None}]}} if check else None
+    return {"number": n, "title": f"Change {n}", "isDraft": draft, "mergeable": mergeable, "createdAt": at(0),
+            "files": {"nodes": [{"path": f} for f in files]}, "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}
 
 
 def answer(open_=(), merged_=(), came=0, went=0, left=5000, total=None, more=False):
@@ -70,6 +73,20 @@ class Causes(unittest.TestCase):
 
     def test_a_repository_asleep_is_not_a_slow_one(self):
         self.assertEqual(row(answer(merged_=[merged(9000, run=2)] * 20))["state"], "ok")
+
+
+class Planes(unittest.TestCase):
+    def test_each_open_pull_request_says_its_state_its_tests_and_where_it_stands(self):
+        got = row(answer([opened(1, ["a"], check="COMPLETED"), opened(2, ["a"], check="IN_PROGRESS"), opened(3, ["b"]),
+                          opened(4, ["c"], mergeable="CONFLICTING", check="COMPLETED"), opened(5, ["d"], draft=True)]))
+        self.assertEqual([(p["number"], p["state"], p["tests"]["state"], p["zone"], p["meets"]) for p in got["prs"]],
+                         [(1, "crossing", "green", "ready", [2]), (2, "crossing", "running", "control", [1]),
+                          (3, "free", "none", "waiting", []), (4, "conflict", "green", "waiting", []), (5, "draft", "none", "parked", [])])
+
+    def test_where_no_pull_request_gets_tests_none_waits_for_them(self):
+        self.assertEqual(row(answer([opened(1, ["a"])]))["prs"][0]["zone"], "ready")
+        self.assertEqual(row(answer([opened(1, ["a"])], [merged(5)] * 9))["prs"][0]["zone"], "waiting")
+        self.assertEqual(row(answer([opened(1, ["a"], check="COMPLETED")]), ci_says_nothing="refused")["prs"][0]["tests"]["state"], "refused")
 
 
 class NotSaid(unittest.TestCase):
