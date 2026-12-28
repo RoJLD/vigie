@@ -1,6 +1,8 @@
 """python -m unittest test_publications   (no network: the rules only)"""
 
+import json
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import publications as pub
@@ -426,6 +428,33 @@ class GitLab(unittest.TestCase):
         get, asked = answers({"&page=1": [{"n": i} for i in range(pub.PAGE)], "&page=2": [{"n": "last"}]})
         rows, whole, _ = pub.paged(get, "/x?y=1", 5)
         self.assertEqual((len(rows), whole, asked), (pub.PAGE + 1, True, ["/x?y=1&per_page=100&page=1", "/x?y=1&per_page=100&page=2"]))
+
+
+class WhatWasSentStaysOut(unittest.TestCase):
+    """A reason goes into the reading: it must never quote what the collector sent to prove who it is."""
+    SENT = "what-was-sent-0123456789"
+
+    def why(self, error):
+        def rest(url, token, header, raw=False):
+            raise error
+        with mock.patch.object(pub, "rest", rest):
+            return pub.getter("https://git.example.org/api", self.SENT, "X-Test", "word ")("/x")
+
+    def test_an_error_that_quotes_the_header_gives_its_kind_alone(self):
+        self.assertEqual(self.why(ValueError(f"Invalid header value b'word {self.SENT}'")), (None, "ValueError"))
+
+    def test_any_other_reason_has_it_taken_out(self):
+        got, why = self.why(OSError(f"could not send {self.SENT} to the host"))
+        self.assertIsNone(got)
+        self.assertNotIn(self.SENT, why)
+        self.assertIn("could not send", why)
+
+    def test_a_value_no_header_can_carry_is_no_value(self):
+        example = json.loads((Path(pub.__file__).parent / "config.example.json").read_text(encoding="utf-8"))
+        src = next(s for s in example["sources"] if s["type"] == "gitlab")
+        for held, kept in (("  abc \n", "abc"), ("a\nb", ""), ("", "")):
+            with mock.patch.dict("os.environ", {src["token_env"]: held}):
+                self.assertEqual(pub.token_of(src), kept)
 
 
 class Forgejo(unittest.TestCase):

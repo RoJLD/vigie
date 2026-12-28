@@ -371,15 +371,26 @@ GITLAB_CONCLUSION = {"success": "success", "failed": "failure", "canceled": "can
 GITLAB_RUNNING = ("created", "pending", "running", "preparing", "scheduled", "waiting_for_resource")
 
 
-def getter(base: str, token: str, header: str):
-    """get(path) -> (the answer, '') or (None, why), the why starting with « HTTP 404 » and the like. Reads only."""
+def token_of(src: dict) -> str:
+    """The token of a source, from the variable it names; '' when it holds none or something no header can carry."""
+    token = os.environ.get(src.get("token_env") or "", "").strip()
+    return token if token.isprintable() else ""
+
+
+def getter(base: str, token: str, header: str, before: str = ""):
+    """get(path) -> (the answer, '') or (None, why), the why starting with « HTTP 404 » and the like. Reads only.
+    The why goes into the reading, so it never holds the token: an error that could quote what was sent gives its
+    kind alone, and the token is taken out of any other."""
     def get(path: str):
         try:
-            return rest(base + path, token, header), ""
+            return rest(base + path, before + token if token else "", header), ""
         except urllib.error.HTTPError as e:
             return None, f"HTTP {e.code}"
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            return None, f"{type(e).__name__}: {e}"[:200]
+        except ValueError as e:                 # a refused header is quoted whole in its message
+            return None, type(e).__name__
+        except (urllib.error.URLError, OSError) as e:
+            why = f"{type(e).__name__}: {e}"
+            return None, (why.replace(token, "***") if token else why)[:200]
     return get
 
 
@@ -539,8 +550,7 @@ def gitlab_project(p: dict, pub: dict, get) -> dict:
 
 def gitlab(src: dict, pub: dict, get=None) -> tuple[list[dict], str]:
     """The projects the token's owner is a member of. `get` is given by a test; else it reads the code host."""
-    get = get or getter(src.get("url", "https://gitlab.com").rstrip("/") + "/api/v4",
-                        os.environ.get(src.get("token_env") or "", ""), "PRIVATE-TOKEN")
+    get = get or getter(src.get("url", "https://gitlab.com").rstrip("/") + "/api/v4", token_of(src), "PRIVATE-TOKEN")
     projects, whole, err = paged(get, "/projects?membership=true&order_by=id&sort=asc", PROJECT_PAGES)
     if projects is None:
         return [], because("non joint", err)
@@ -678,8 +688,7 @@ def forgejo_repo(name: str, pub: dict, get, packages: dict | None, packages_why:
 
 def forgejo(src: dict, pub: dict, get=None) -> tuple[list[dict], str]:
     """The repositories the source names (`repos`, owner/name). `get` is given by a test."""
-    token = os.environ.get(src.get("token_env") or "", "")
-    get = get or getter(src["url"].rstrip("/") + "/api/v1", "token " + token if token else "", "Authorization")
+    get = get or getter(src["url"].rstrip("/") + "/api/v1", token_of(src), "Authorization", "token ")
     names = [r for r in src.get("repos") or [] if not any(fnmatch.fnmatch(r, g) for g in pub["ignore"])]
     by_owner: dict[str, tuple] = {}
     for owner in sorted({n.split("/")[0] for n in names}):
@@ -718,7 +727,7 @@ def main() -> int:
         row = {"name": src["name"], "type": src["type"], "count": 0, "error": ""}
         if src["type"] == "github":
             got, row["error"] = github(src, pub)
-        elif not os.environ.get(src.get("token_env") or ""):
+        elif not token_of(src):
             got, row["off"] = [], OFF          # optional and not set up: said, and no error to show
         elif src["type"] in READERS:
             got, row["error"] = READERS[src["type"]](src, pub)
