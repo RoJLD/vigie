@@ -12,6 +12,10 @@ const WHY = { no_room: "les tests attendent une place", long_tests: "les tests s
   grows: "il entre plus de PR qu’il n’en sort", slow: "les PR restent ouvertes longtemps, cause non mesurée" };
 const PLANE = { free: "Libre", crossing: "En croise une autre", conflict: "En conflit", draft: "Brouillon" };
 const TESTS = { green: ["✓", "Tests réussis"], red: ["✕", "Tests en échec"], running: ["◐", "Tests en cours"], queued: ["◌", "Attendent une machine"], none: ["–", "Rien de publié"], refused: ["–", "Tests refusés"] };
+// The five planes, the smallest first (web/planes.js draws them).
+const KIND = ["petit avion à hélice", "bimoteur à hélices", "moyen-courrier", "gros-porteur à deux ponts", "cargo géant"];
+const sized = (p) => Number.isInteger(p.size) && p.lines != null;
+const lines = (p) => `${p.sure ? "" : "environ "}${nb(p.lines)} ligne${p.lines > 1 ? "s" : ""}`;
 const why = (r) => r.why.map((w) => WHY[w] || w).join(", ");
 
 // ---- one pull request's tests, in words
@@ -50,6 +54,7 @@ export function departuresBoard({ short }) {
     const t = TESTS[p.tests.state] || TESTS.none, quiet = silence(p);
     return `<h3>${name(r, p)}</h3><div>${whole ? `<a href="${link(r, p)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</div>` +
       `<div><i class="dkey p-${esc(p.state)}"></i>${PLANE[p.state] || ""}${p.meets.length ? ` : ${p.meets.map((n) => "#" + Number(n)).join(", ")}` : ""}<br>Ouverte depuis ${age(p)}</div>` +
+      (sized(p) ? `<div>${lines(p)} dans ${nb(p.files)} fichier${p.files > 1 ? "s" : ""} : ${KIND[p.size] || KIND[2]}${p.by_tool ? `<br><small>et ${nb(p.by_tool)} écrites par un outil, non comptées</small>` : ""}</div>` : "") +
       `<div class="thead"><span class="t-${esc(p.tests.state)}">${t[0]}</span> ${t[1]}</div>${p.tests.cats.map(category).join("")}` +
       (quiet ? `<p class="meta">${quiet}</p>` : "") + (whole ? "" : '<p class="meta">Clic pour garder la fiche</p>');
   }
@@ -79,7 +84,7 @@ export function departuresBoard({ short }) {
       (wide && prs.length ? `<tr class="prs"><td colspan="7">${prs.map((p) => {
         const quiet = silence(p);
         return `<div class="pr${picked.repo === r.repo && picked.number === p.number ? " here" : ""}" data-pr="${Number(p.number)}"><span><a href="${link(r, p)}" target="_blank" rel="noopener">#${Number(p.number)} ${esc(p.title)}</a></span>` +
-          `<span><i class="dkey p-${esc(p.state)}"></i>${PLANE[p.state] || ""}</span><span>${p.tests.cats.map((c) => { const m = mark(c), how = progress(c); return `<span class="tchip"><span class="t-${m[1]}">${m[0]}</span> ${esc(c.name)}${how ? ` ${how}` : ""}${c.step ? ` : ${step(c)}` : ""}</span>`; }).join("")}${quiet ? `<small>${quiet}</small>` : ""}</span></div>`;
+          `<span><i class="dkey p-${esc(p.state)}"></i>${PLANE[p.state] || ""}${sized(p) ? `<br><small>${lines(p)}</small>` : ""}</span><span>${p.tests.cats.map((c) => { const m = mark(c), how = progress(c); return `<span class="tchip"><span class="t-${m[1]}">${m[0]}</span> ${esc(c.name)}${how ? ` ${how}` : ""}${c.step ? ` : ${step(c)}` : ""}</span>`; }).join("")}${quiet ? `<small>${quiet}</small>` : ""}</span></div>`;
       }).join("")}</td></tr>` : "");
   }
   function table() {
@@ -177,6 +182,8 @@ export function departuresBoard({ short }) {
       put("deplegend", [["--c-free", "PR libre"], ["--c-ordered", "change un fichier qu’une autre change aussi"], ["--c-conflict", "en conflit"], ["--c-draft", "brouillon"], ...(d.repos.some((r) => r.read != null && r.read < r.open) ? [["--line", "non lue"]] : []), ["--s-gesture", "attente des tests"], ["--c-ci_run", "durée des tests"]]
         .map(([c, l]) => `<span class="meta"><i class="dkey" style="background:var(${c})"></i>${l}</span>`).join(""));
       put("depnote", `Durées médianes. « File vidée » : au rythme de ces ${nb(d.days)} jours, si aucune PR n’entrait. Une prévision pour une PR seule ne tient pas : la fourchette dit où tombent 8 fusions sur 10.` + (d.errors.length ? " " + esc(d.errors.join(" ; ")) + "." : ""));
+      const steps = Array.isArray(d.sizes) && d.sizes.length === 4 ? d.sizes : null;
+      put("depsizes", steps ? `<b>Taille : les lignes changées</b>` + KIND.map((k, i) => `<span class="meta">${k} : ${i === 0 ? `moins de ${nb(steps[0])}` : i === 4 ? `${nb(steps[3])} et plus` : `${nb(steps[i - 1])} à ${nb(steps[i] - 1)}`}</span>`).join("") : "");
       // a new reading under the eyes of someone: the airport changes, the camera does not move
       if (three && view === "airport") { three.draw(d, where()); card(); } else show(view);
     },

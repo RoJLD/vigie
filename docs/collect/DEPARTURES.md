@@ -29,6 +29,21 @@ state of its tests; hovering, clicking or the arrow keys say them by category. T
 The airport needs WebGL: without it the table stays. Its library (`web/vendor/three-0.187.0.js`, MIT) is loaded only
 when the view is opened; `docs/VENDOR.md` says how that file is made.
 
+The plane says how big the pull request is to read: its lines changed, added and removed, without those of the files a
+tool writes (`generated`: lock files, `vendor/`, `dist/`, pictures, snapshots).
+
+| Lines changed (`sizes`) | Plane |
+|---|---|
+| under 50 | a small one with a propeller |
+| 50 to 299 | two propellers |
+| 300 to 999 | an airliner with two jets |
+| 1,000 to 4,999 | a wide one with two decks |
+| 5,000 and more | a giant freighter with six jets: it takes the two places of a row |
+
+The colour stays the state's and the light the tests': the shape says the size and nothing else. The planes are drawn by
+`web/planes.js`, of no maker and without a mark. Only the first 50 files of a pull request are read: past them its lines
+are said « environ », since a generated file may be left in the count.
+
 ### The tests of a pull request
 
 - The jobs the code host runs (check runs) are read one by one, while they run too, and gathered by their name into
@@ -95,6 +110,7 @@ stays. One call is given up after a minute.
 | `limits` | `lead` 30/120, `wait` 20/60, `run` 10/30 | minutes: to watch, stuck |
 | `crossing`, `growth` | 0.4, 10 | to watch |
 | `categories`, `status_names`, `not_tests` | see above | how a check becomes a category |
+| `sizes`, `generated` | 50, 300, 1000, 5000; see above | which plane a pull request gets |
 
 `shared_files` (the tower's) are left out of the crossings.
 
@@ -109,12 +125,13 @@ stays. One call is given up after a minute.
 ## departures.json
 
 ```
-{ "at", "days", "limits", "cost", "floor_minutes", "errors": ["me/app : non lu"],
+{ "at", "days", "limits", "sizes", "cost", "floor_minutes", "errors": ["me/app : non lu"],
   "repos": [{"repo", "url", "state": "stuck|watch|ok", "why": [code], "open", "read", "drafts", "conflicts", "crossing",
              "opened", "closed", "lead": {"median", "low", "high", "n"} | null,
              "tests": {"wait", "wait_high", "run", "n"} | null, "tests_unread", "empty_h" | null,          // minutes, but empty_h
              "prs": [{"number", "title", "opened_at", "state": "free|crossing|conflict|draft", "meets": [number],
                       "zone": "ready|control|waiting|parked",
+                      "size": 0 to 4, "lines", "by_tool", "files", "sure",
                       "tests": {"state": "green|red|running|queued|none|refused", "partial",
                                 "cats": [{"name", "total", "done", "bad", "run", "step", "files": [done, all] | null,
                                           "seconds"}]}}]}] }

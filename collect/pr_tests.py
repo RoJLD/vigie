@@ -1,5 +1,7 @@
 """Where the tests of one open pull request are, by category, and where that puts it on its way to the merge.
 
+And how big it is (size_of), which gives it its plane.
+
 Rules only: departures.py reads the code host and calls them. Two kinds of checks come together on a commit.
 
 The jobs the code host runs itself (check runs) are read one by one while they run, so each category says how many of
@@ -25,6 +27,10 @@ DEFAULTS = {
     ],
     "status_names": {},             # {"ci/quick": "Suite courte"}: what a commit status is called on the page
     "not_tests": ["*review*"],      # commit statuses that say nothing of a test
+    # Files a tool writes: their lines say nothing of how much there is to read.
+    "generated": ["*pnpm-lock.yaml", "*package-lock.json", "*yarn.lock", "*uv.lock", "*poetry.lock", "*_generated*",
+                  "*.min.js", "*.min.css", "*.svg", "*.snap", "vendor/*", "*/vendor/*", "dist/*", "*/dist/*"],
+    "sizes": [50, 300, 1000, 5000],     # lines changed: where one plane gives way to the next, five in all
 }
 OTHER = "Autres vérifications"
 BAD = ("FAILURE", "TIMED_OUT", "STARTUP_FAILURE", "ACTION_REQUIRED", "CANCELLED")
@@ -73,6 +79,17 @@ def tests_of(rollup: dict | None, opts: dict, jobs: bool = True) -> dict:
     state = ("running" if any(c["run"] for c in cats) else "queued" if any(c["done"] < c["total"] for c in cats) else "red" if any(c["bad"] for c in cats)
              else "none" if partial or not cats and jobs else "green" if cats else "refused")
     return {"state": state, "cats": cats, "partial": partial}
+
+
+def size_of(pr: dict, opts: dict) -> dict:
+    """How big a pull request is to read: its lines changed, without those of the files a tool writes. `size`: 0 to 4, by
+    `sizes`. `sure`: every changed file was seen; else a generated one may be left in the count."""
+    seen = pr["files"]["nodes"]
+    whole = pr["additions"] + pr["deletions"]
+    by_tool = sum(f["additions"] + f["deletions"] for f in seen if any(fnmatch.fnmatch(f["path"], g) for g in opts["generated"]))
+    lines = max(0, whole - by_tool)
+    return {"size": sum(lines >= step for step in sorted(opts["sizes"])[:4]), "lines": lines, "by_tool": whole - lines,
+            "files": pr["changedFiles"], "sure": pr["changedFiles"] <= len(seen)}
 
 
 def zone_of(state: str, tests: str, tested: bool) -> str:

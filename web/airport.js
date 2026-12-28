@@ -5,6 +5,8 @@
 // Each lane, from the front: the runway (the merge), the planes ready to go, the hall of the tests, as long as they last,
 // then the planes that wait for them beside a strip as long as that wait, and the drafts at the far end.
 import * as THREE from "/vendor/three-0.187.0.js";
+import { park } from "/parking.js";
+import { merge, planes as planeKinds } from "/planes.js";
 
 export const PLANE = { free: "#338ced", crossing: "#f08238", conflict: "#dc3c3d", draft: "#8b95a3" };
 export const LAMP = { green: "#2fc447", red: "#f06a6b", running: "#58a6ff", queued: "#fbb315", none: "#8b95a3", refused: "#8b95a3" };
@@ -13,40 +15,8 @@ export const LANE = { stuck: "#f06a6b", watch: "#fbb315", ok: "#2fc447" };
 const LW = 5.4; // the width of a lane
 const HALL = -19; // where the hall of the tests begins
 const GHOSTS = 48;
-
-// ---- a plane, its parts in one geometry; the light parts take the colour of its state
-function merge(parts) {
-  const at = [], normal = [], shade = [];
-  for (const [part, light] of parts) {
-    const g = part.index ? part.toNonIndexed() : part, p = g.attributes.position, n = g.attributes.normal;
-    for (let i = 0; i < p.count; i++) {
-      at.push(p.getX(i), p.getY(i), p.getZ(i));
-      normal.push(n.getX(i), n.getY(i), n.getZ(i));
-      shade.push(light, light, light);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(normal, 3));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(shade, 3));
-  return g;
-}
-function outline(points) {
-  const s = new THREE.Shape();
-  points.forEach(([a, b], i) => (i ? s.lineTo(a, b) : s.moveTo(a, b)));
-  return s;
-}
-function planeGeometry() {
-  const wing = (k, height, y) =>
-    new THREE.ExtrudeGeometry(outline([[0, 0.34], [1.02, -0.24], [1.02, -0.4], [0.12, -0.16], [-0.12, -0.16], [-1.02, -0.4], [-1.02, -0.24]].map(([a, b]) => [a * k, b * k])), { depth: height, bevelEnabled: false })
-      .rotateX(Math.PI / 2).translate(0, y, 0);
-  const body = new THREE.CapsuleGeometry(0.185, 1.15, 6, 14).rotateX(Math.PI / 2).translate(0, 0.42, 0);
-  const fin = new THREE.ExtrudeGeometry(outline([[-0.86, 0.5], [-0.42, 0.5], [-0.72, 1.02], [-0.9, 1.02]]), { depth: 0.05, bevelEnabled: false }).rotateY(-Math.PI / 2).translate(0.025, 0, 0);
-  const engine = (side) => new THREE.CylinderGeometry(0.09, 0.09, 0.34, 10).rotateX(Math.PI / 2).translate(side * 0.42, 0.27, 0.12);
-  const glass = new THREE.BoxGeometry(0.24, 0.09, 0.12).translate(0, 0.52, 0.62);
-  const leg = (x, z) => new THREE.CylinderGeometry(0.03, 0.03, 0.24, 6).translate(x, 0.12, z);
-  return merge([[body, 1], [wing(1, 0.05, 0.42), 0.82], [wing(0.42, 0.04, 0.5).translate(0, 0, -0.62), 0.82], [fin, 0.95], [engine(1), 0.45], [engine(-1), 0.45], [glass, 0.08], [leg(0, 0.5), 0.2], [leg(0.2, -0.1), 0.2], [leg(-0.2, -0.1), 0.2]]);
-}
+const USUAL = 2; // the plane of a pull request whose size was not read, and of the white ones that take off
+const kindOf = (p) => (Number.isInteger(p.size) && p.size >= 0 && p.size <= 4 ? p.size : USUAL);
 
 // ---- the sky over a lane: where its queue goes (0: stable, 1: it grows a little, 2: it grows fast)
 function skyMaterial(kind) {
@@ -121,7 +91,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   scene.add(land);
 
   // what stays from one reading to the next: the shapes and the materials
-  const shape = planeGeometry(), skies = [0, 1, 2].map(skyMaterial);
+  const kinds = planeKinds(), skies = [0, 1, 2].map(skyMaterial);
   const M = {
     tarmac: mat("#4a525e"), strip: mat("#333a44"), white: mat("#eef1f5"), test: mat("#7f6de0"), wait: mat("#00977b"), dull: mat("#667080"),
     wall: mat("#8f9bab"), glass: mat("#9fc6e8", { emissive: "#ffd89a", emissiveIntensity: 0.35, roughness: 0.3 }),
@@ -138,25 +108,26 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   ring.visible = halo.visible = false;
   scene.add(ring, halo);
 
-  let repos = [], places = [], order = [], far = -40, world = null, planes = null, lamps = null, ghosts = null, flying = [], phase = [], signs = [], built = [], days = 2;
+  let repos = [], places = [], order = [], far = -40, world = null, fleet = [], lamps = null, ghosts = null, flying = [], phase = [], signs = [], built = [], days = 2;
   let sel = { lane: -1, plane: -1 }, moving = true, dirty = true, W = 1, H = 1, touched = false, dead = false, sized = false;
   const o = new THREE.Object3D(), color = new THREE.Color(), v = new THREE.Vector3();
   const X = (i) => (i - (repos.length - 1) / 2) * LW;
 
-  // ---- where each plane stands: two by two, the ready ones at the runway
+  // ---- where each plane stands: two by two, a big one alone on its row, the ready ones at the runway
   function stand() {
     places = repos.map((r, i) => {
       const length = r.tests ? 1.9 + Math.min(60, r.tests.run) * 0.17 : 1.9, back = HALL - length, at = [];
       const zone = { ready: [], control: [], waiting: [], parked: [] };
-      r.prs.forEach((p, j) => (zone[p.zone] || zone.waiting).push(j));
-      const row = (list, from, step) => list.forEach((j, k) => { at[j] = [X(i) + (k % 2 ? 1.32 : -1.08), from - (k >> 1) * step]; });
-      const half = (list) => Math.max(1, Math.ceil(list.length / 2));
-      row(zone.ready, -1.6, Math.min(1.95, 16 / half(zone.ready)));
-      row(zone.control, HALL - 1, Math.min(1.9, Math.max(0.8, (length - 1.6) / half(zone.control))));
-      row(zone.waiting, back - 1.6, 1.95);
-      const end = back - 1.6 - Math.ceil(zone.waiting.length / 2) * 1.95 - (zone.parked.length ? 1.2 : 0);
-      row(zone.parked, end, 1.95);
-      return { at, length, back, end: end - Math.ceil(zone.parked.length / 2) * 1.95 };
+      r.prs.forEach((p, index) => (zone[p.zone] || zone.waiting).push({ index, ...kinds[kindOf(p)] }));
+      const put = (list, from, room) => {
+        const { at: spots, end } = park(list, from, room);
+        for (const [index, x, z] of spots) at[index] = [X(i) + x, z];
+        return end;
+      };
+      put(zone.ready, -0.6, -HALL - 1.4);
+      put(zone.control, HALL - 0.2, length - 0.4);
+      const end = put(zone.waiting, back - 0.6);
+      return { at, length, back, end: put(zone.parked, end - (zone.parked.length ? 1.2 : 0)) };
     });
     far = Math.min(-34, ...places.map((p) => p.end)) - 3;
   }
@@ -164,7 +135,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   function build() {
     if (world) {
       scene.remove(world);
-      for (const m of [planes, lamps, ghosts]) m.dispose();
+      for (const m of [...fleet.map((f) => f.mesh), lamps, ghosts]) m.dispose();
       for (const g of built) g.dispose();
     }
     world = new THREE.Group();
@@ -212,26 +183,35 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
 
     order = repos.flatMap((r, i) => r.prs.map((_, j) => [i, j]));
     const room = Math.max(1, order.length);
-    planes = new THREE.InstancedMesh(shape, M.plane, room);
+    // one mesh per kind of plane, each with the planes it draws
+    fleet = kinds.map(({ geometry }, kind) => {
+      const who = order.filter(([i, j]) => kindOf(repos[i].prs[j]) === kind), mesh = new THREE.InstancedMesh(geometry, M.plane, Math.max(1, who.length));
+      mesh.count = who.length;
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      who.forEach(([i, j], k) => {
+        const [x, z] = places[i].at[j];
+        o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.position.set(x, 0, z); o.updateMatrix();
+        mesh.setMatrixAt(k, o.matrix);
+        mesh.setColorAt(k, color.set(PLANE[repos[i].prs[j].state] || PLANE.free));
+      });
+      mesh.computeBoundingSphere();
+      return { mesh, who };
+    });
     lamps = new THREE.InstancedMesh(bulb, M.lamp, room);
-    ghosts = new THREE.InstancedMesh(shape, M.ghost, GHOSTS);
-    planes.castShadow = planes.receiveShadow = true;
-    planes.count = lamps.count = order.length;
+    ghosts = new THREE.InstancedMesh(kinds[USUAL].geometry, M.ghost, GHOSTS);
+    lamps.count = order.length;
     ghosts.count = 0;
-    planes.frustumCulled = lamps.frustumCulled = ghosts.frustumCulled = false;
+    lamps.frustumCulled = ghosts.frustumCulled = false;
     order.forEach(([i, j], k) => {
       const p = repos[i].prs[j], [x, z] = places[i].at[j], t = p.tests.state;
       o.rotation.set(0, 0, 0);
-      o.position.set(x, 0, z); o.scale.setScalar(1); o.updateMatrix();
-      planes.setMatrixAt(k, o.matrix);
-      planes.setColorAt(k, color.set(PLANE[p.state] || PLANE.free));
-      o.position.y = 1.42; o.scale.setScalar(t === "running" ? 1.35 : t === "none" || t === "refused" ? 0.62 : 1); o.updateMatrix();
+      o.position.set(x, kinds[kindOf(p)].lamp, z); o.scale.setScalar(t === "running" ? 1.35 : t === "none" || t === "refused" ? 0.62 : 1); o.updateMatrix();
       lamps.setMatrixAt(k, o.matrix);
       lamps.setColorAt(k, color.set(LAMP[t] || LAMP.none));
     });
-    planes.computeBoundingSphere();
     lamps.computeBoundingSphere();
-    world.add(planes, lamps, ghosts);
+    world.add(...fleet.map((f) => f.mesh), lamps, ghosts);
     flying = [];
     phase = repos.map((_, i) => phase[i] ?? Math.random());
     const reach = Math.max(wide / 2 + 8, 30);
@@ -307,7 +287,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   function look() {
     if (sel.lane < 0) return go(whole());
     const p = sel.plane >= 0 ? places[sel.lane].at[sel.plane] : null, aside = W > 760;
-    go(p ? { x: p[0] + (aside ? 2.4 : 0), z: p[1], d: 21, yaw: 0.42, pitch: 0.5 } : { x: X(sel.lane) + (aside ? 3 : 0), z: -13, d: 50, yaw: 0.22, pitch: 0.62 });
+    go(p ? { x: p[0] + (aside ? 2.4 : 0), z: p[1], d: 21 * Math.max(1, kinds[kindOf(repos[sel.lane].prs[sel.plane])].long / 2.1), yaw: 0.42, pitch: 0.5 } : { x: X(sel.lane) + (aside ? 3 : 0), z: -13, d: 50, yaw: 0.22, pitch: 0.62 });
   }
 
   // ---- the signs, real buttons over the picture; the zones' names at its left
@@ -359,7 +339,10 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
       halo.scale.y = 11.5 - end;
     }
     ring.visible = Boolean(p);
-    if (p) ring.position.set(p[0], 0.1, p[1]);
+    if (p) {
+      ring.position.set(p[0], 0.1, p[1]);
+      ring.scale.setScalar(kinds[kindOf(repos[sel.lane].prs[sel.plane])].long / kinds[USUAL].long);
+    }
     dirty = true;
   }
   function pick(lane, plane, fly) {
@@ -405,7 +388,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
       order.forEach(([i, j], k) => {
         if (repos[i].prs[j].tests.state !== "running") return;
         const [x, z] = places[i].at[j];
-        o.position.set(x, 1.42, z); o.rotation.set(0, 0, 0); o.scale.setScalar(1.15 + 0.35 * Math.sin(now / 230)); o.updateMatrix();
+        o.position.set(x, kinds[kindOf(repos[i].prs[j])].lamp, z); o.rotation.set(0, 0, 0); o.scale.setScalar(1.15 + 0.35 * Math.sin(now / 230)); o.updateMatrix();
         lamps.setMatrixAt(k, o.matrix);
         blinks = true;
       });
@@ -421,8 +404,8 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     const box = canvas.getBoundingClientRect();
     pointer.set((e.clientX - box.left) / W * 2 - 1, 1 - (e.clientY - box.top) / H * 2);
     ray.setFromCamera(pointer, camera);
-    const hit = ray.intersectObjects([planes, lamps])[0];
-    if (hit) return order[hit.instanceId];
+    const hit = ray.intersectObjects([...fleet.map((f) => f.mesh), lamps])[0];
+    if (hit) return (fleet.find((f) => f.mesh === hit.object)?.who ?? order)[hit.instanceId];
     const p = ray.ray.intersectPlane(ground, v);
     const lane = p && p.z < 12 && p.z > far ? Math.round(p.x / LW + (repos.length - 1) / 2) : -1;
     return lane >= 0 && lane < repos.length ? [lane, -1] : null;
