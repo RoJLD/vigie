@@ -68,6 +68,29 @@ class Statuses(unittest.TestCase):
         self.assertEqual((got["state"], len(got["cats"]), got["cats"][0]["seconds"], got["cats"][0]["bad"]), ("red", 1, 84, 1))
 
 
+class Sizes(unittest.TestCase):
+    def size(self, *files, total=None, count=None, **opts):
+        nodes = [{"path": p, "additions": a, "deletions": d} for p, a, d in files]
+        return pt.size_of({"additions": total or sum(a for _, a, _ in files), "deletions": 0 if total else sum(d for _, _, d in files),
+                           "changedFiles": count or len(files), "files": {"nodes": nodes}}, {**pt.DEFAULTS, **opts})
+
+    def test_each_step_belongs_to_the_bigger_plane(self):
+        self.assertEqual([self.size(("a.py", n, 0))["size"] for n in (0, 49, 50, 299, 300, 999, 1000, 4999, 5000, 500000)],
+                         [0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+
+    def test_the_lines_a_tool_writes_are_told_apart(self):
+        got = self.size(("src/a.py", 20, 10), ("web/pnpm-lock.yaml", 4000, 900), ("web/vendor/lib.js", 9000, 0), ("docs/vendoring.md", 5, 0))
+        self.assertEqual((got["lines"], got["by_tool"], got["size"], got["files"]), (35, 13900, 0, 4))
+
+    def test_past_the_files_read_it_is_not_sure(self):
+        got = self.size(("a.py", 10, 0), total=8000, count=90)
+        self.assertEqual((got["size"], got["lines"], got["sure"]), (4, 8000, False))
+
+    def test_the_steps_are_the_owner_s_and_there_are_five_planes(self):
+        self.assertEqual(self.size(("a.py", 60, 0), sizes=[100, 200, 300, 400])["size"], 0)
+        self.assertEqual(self.size(("a.py", 9999, 0), sizes=[1, 2, 3, 4, 5, 6])["size"], 4)
+
+
 class Zones(unittest.TestCase):
     def test_where_a_pull_request_stands(self):
         self.assertEqual(pt.zone_of("draft", "running", True), "parked")

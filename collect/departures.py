@@ -47,7 +47,8 @@ CALL_SECONDS = 60           # one call that lasts longer is given up: that repos
 SHARE = 1000                # points an hour the board may take when it is read again and again: a fifth of GitHub's 5,000
 
 OPEN = """totalCount pageInfo{hasNextPage endCursor}
-   nodes{number title isDraft mergeable createdAt files(first:50){nodes{path}}
+   nodes{number title isDraft mergeable createdAt additions deletions changedFiles
+    files(first:50){nodes{path additions deletions}}
     commits(last:1){nodes{commit{statusCheckRollup{contexts(first:50){totalCount nodes{__typename
      ... on CheckRun{name status conclusion} ... on StatusContext{context state description}}}}}}}}"""
 MORE = """query($o:String!,$n:String!,$after:String!){ rateLimit{cost remaining} repository(owner:$o,name:$n){
@@ -128,7 +129,7 @@ def planes_of(repo: dict, meets: dict, name: str, opts: dict, silent: bool, test
         last = p["commits"]["nodes"]
         tests = pr_tests.tests_of(last[0]["commit"]["statusCheckRollup"] if last else None, opts, jobs=not silent)
         out.append({"number": p["number"], "title": p["title"], "opened_at": p["createdAt"], "state": state,
-                    "meets": with_[:8], "tests": tests})
+                    "meets": with_[:8], "tests": tests, **pr_tests.size_of(p, opts)})
     # A repository whose pull requests do get tests: a timed run on a merged one, or a result on an open one.
     tested = tested or any(p["tests"]["cats"] for p in out)
     for p in out:
@@ -275,7 +276,7 @@ def main() -> int:
         return 1
     rank = {"stuck": 0, "watch": 1, "ok": 2}
     rows.sort(key=lambda r: (rank[r["state"]], -r["open"], r["repo"]))
-    text = json.dumps({"at": NOW.isoformat(), "days": opts["days"], "limits": opts["limits"], "cost": cost,
+    text = json.dumps({"at": NOW.isoformat(), "days": opts["days"], "limits": opts["limits"], "sizes": sorted(opts["sizes"])[:4], "cost": cost,
                        "floor_minutes": floor_minutes(cost), "repos": rows,
                        "errors": errors}, ensure_ascii=False, indent=1)
     part = out / f"departures.{os.getpid()}.tmp"    # changed in one go: the server may read it, another pass may write it

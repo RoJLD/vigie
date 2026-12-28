@@ -289,12 +289,12 @@ function planeTests(value: unknown): Json {
 function departures(d: Json | null): Json | null {
   if (!d) return null;
   return {
-    ...pick(d, ["at", "days", "limits", "cost"]),
+    ...pick(d, ["at", "days", "limits", "cost", "sizes"]),
     repos: rows(d.repos).map((r) => ({
       ...pick(r, ["repo", "url", "state", "open", "read", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h"]),
       why: Array.isArray(r.why) ? r.why.map(String) : [],
       prs: rows(r.prs).map((p) => ({
-        ...pick(p, ["number", "title", "opened_at", "state", "zone"]),
+        ...pick(p, ["number", "title", "opened_at", "state", "zone", "size", "lines", "by_tool", "files", "sure"]),
         meets: Array.isArray(p.meets) ? p.meets.map(Number) : [],
         tests: planeTests(p.tests),
       })),

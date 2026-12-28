@@ -32,7 +32,8 @@ def opened(n, files, draft=False, mergeable="MERGEABLE", check=None):
     rollup = {"contexts": {"totalCount": 1, "nodes": [{"__typename": "CheckRun", "name": "tests", "status": check,
                                                       "conclusion": "SUCCESS" if check == "COMPLETED" else None}]}} if check else None
     return {"number": n, "title": f"Change {n}", "isDraft": draft, "mergeable": mergeable, "createdAt": at(0),
-            "files": {"nodes": [{"path": f} for f in files]}, "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}
+            "additions": 10 * len(files), "deletions": 0, "changedFiles": len(files),
+            "files": {"nodes": [{"path": f, "additions": 10, "deletions": 0} for f in files]}, "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}
 
 
 def answer(open_=(), merged_=(), came=0, went=0, left=5000, total=None, more=False):
@@ -82,6 +83,10 @@ class Planes(unittest.TestCase):
         self.assertEqual([(p["number"], p["state"], p["tests"]["state"], p["zone"], p["meets"]) for p in got["prs"]],
                          [(1, "crossing", "green", "ready", [2]), (2, "crossing", "running", "control", [1]),
                           (3, "free", "none", "waiting", []), (4, "conflict", "green", "waiting", []), (5, "draft", "none", "parked", [])])
+
+    def test_a_pull_request_says_how_big_it_is(self):
+        p = row(answer([opened(1, ["a.py"] * 6 + ["pnpm-lock.yaml"])]))["prs"][0]
+        self.assertEqual((p["size"], p["lines"], p["by_tool"], p["files"], p["sure"]), (1, 60, 10, 7, True))
 
     def test_where_no_pull_request_gets_tests_none_waits_for_them(self):
         self.assertEqual(row(answer([opened(1, ["a"])]))["prs"][0]["zone"], "ready")
