@@ -19,10 +19,11 @@ const KIND = ["petit avion à hélice", "bimoteur à hélices", "moyen-courrier"
 // The steps to the merge, in order; what each lacks when nothing says it.
 const STEP = { quick: ["Tests rapides", "aucun résultat"], full: ["Tests complets", "aucun résultat"], review: ["Relecture", "pas encore relue"] };
 const SAID = { ok: ["✓", "green", "réussis"], bad: ["✕", "red", "en échec"], run: ["◐", "running", "en cours"], wait: ["◌", "queued", "attendent une machine"], none: ["–", "none", ""] };
+const PROTO = "Prototype : jamais proposée à la fusion.";
 const LACKS = { draft: "sortir du brouillon", conflict: "régler le conflit", red: "réparer les tests", full: "les tests complets", review: "une relecture" };
 const stepsOf = (p) => (p.steps ? Object.keys(STEP).filter((k) => p.steps[k] != null).map((k) => [k, SAID[p.steps[k]] ? p.steps[k] : "none"]) : []);
 const stepWord = (k, v) => (v === "none" ? STEP[k][1] : k === "review" ? { ok: "relue sur ce commit", bad: "à corriger", run: "en cours", wait: "demandée" }[v] : SAID[v][2]);
-const lacks = (p) => (p.missing == null ? "" : p.missing.length ? "Il manque : " + p.missing.map((m) => LACKS[m] || esc(m)).join(", ") + "." : "Prête : tests complets réussis et relue sur ce commit.");
+const lacks = (p) => (p.prototype ? PROTO : p.missing == null ? "" : p.missing.length ? "Il manque : " + p.missing.map((m) => LACKS[m] || esc(m)).join(", ") + "." : "Prête : tests complets réussis et relue sur ce commit.");
 const visOf = (r) => (r.fork ? "fork" : r.private == null ? "" : r.private ? "private" : "public");
 const VIS = { public: "public", private: "privé", fork: "fork" };
 const tag = (r) => { const v = visOf(r); return v ? `<span class="vis ${v}">${VIS[v]}${v === "fork" && r.private ? " privé" : ""}</span>` : ""; };
@@ -93,7 +94,7 @@ export function departuresBoard({ short }) {
   function planeCard(r, p, whole) {
     const t = TESTS[p.tests.state] || TESTS.none, quiet = silence(p);
     return `<h3>${name(r, p)}</h3><div>${whole ? `<a href="${link(r, p)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</div>` +
-      `<div><i class="dkey p-${esc(p.state)}"></i>${PLANE[p.state] || ""}${p.meets.length ? ` : ${p.meets.map((n) => "#" + Number(n)).join(", ")}` : ""}<br>Ouverte depuis ${age(p)}</div>` +
+      `<div><i class="dkey p-${p.prototype ? "proto" : esc(p.state)}"></i>${p.prototype ? "Prototype, " : ""}${p.prototype ? (PLANE[p.state] || "").toLowerCase() : PLANE[p.state] || ""}${p.meets.length ? ` : ${p.meets.map((n) => "#" + Number(n)).join(", ")}` : ""}<br>Ouverte depuis ${age(p)}</div>` +
       (sized(p) ? `<div>${lines(p)} dans ${nb(p.files)} fichier${p.files > 1 ? "s" : ""} : ${KIND[p.size] || KIND[2]}${p.by_tool ? `<br><small>et ${nb(p.by_tool)} écrites par un outil, non comptées</small>` : ""}</div>` : "") +
       (p.steps ? `<ul class="steps">${stepsOf(p).map(([k, v]) => `<li><span class="t-${SAID[v][1]}">${SAID[v][0]}</span><span>${STEP[k][0]} : ${stepWord(k, v)}</span></li>`).join("")}</ul><p class="lacks">${lacks(p)}</p>` : "") +
       `<div class="thead"><span class="t-${esc(p.tests.state)}">${t[0]}</span> ${t[1]}</div>${p.tests.cats.map(category).join("")}` +
@@ -130,7 +131,7 @@ export function departuresBoard({ short }) {
       (wide && prs.length ? `<tr class="prs"><td colspan="7">${prs.map((p) => {
         const quiet = silence(p);
         return `<div class="pr${picked.repo === r.repo && picked.number === p.number ? " here" : ""}" data-pr="${Number(p.number)}"><span>${desk.can(p) ? `<input type="checkbox" class="pick" data-pick="${i}" data-n="${Number(p.number)}"${desk.has(r.repo, p.number) ? " checked" : ""} aria-label="Choisir ${name(r, p)} pour la fusion">` : ""}<a href="${link(r, p)}" target="_blank" rel="noopener">#${Number(p.number)} ${esc(p.title)}</a></span>` +
-          `<span><i class="dkey p-${esc(p.state)}"></i>${PLANE[p.state] || ""}${sized(p) ? `<br><small>${lines(p)}</small>` : ""}</span><span>${p.tests.cats.map((c) => { const m = mark(c), how = progress(c); return `<span class="tchip"><span class="t-${m[1]}">${m[0]}</span> ${esc(c.name)}${how ? ` ${how}` : ""}${c.step ? ` : ${step(c)}` : ""}</span>`; }).join("")}${p.steps && p.steps.review !== "none" ? `<span class="tchip"><span class="t-${SAID[p.steps.review][1]}">${SAID[p.steps.review][0]}</span> Relecture ${stepWord("review", p.steps.review)}</span>` : ""}${quiet ? `<small>${quiet}</small>` : ""}${p.missing ? `<br><small>${lacks(p)}</small>` : ""}</span></div>`;
+          `<span><i class="dkey p-${p.prototype ? "proto" : esc(p.state)}"></i>${p.prototype ? "Prototype" : PLANE[p.state] || ""}${sized(p) ? `<br><small>${lines(p)}</small>` : ""}</span><span>${p.tests.cats.map((c) => { const m = mark(c), how = progress(c); return `<span class="tchip"><span class="t-${m[1]}">${m[0]}</span> ${esc(c.name)}${how ? ` ${how}` : ""}${c.step ? ` : ${step(c)}` : ""}</span>`; }).join("")}${p.steps && p.steps.review !== "none" ? `<span class="tchip"><span class="t-${SAID[p.steps.review][1]}">${SAID[p.steps.review][0]}</span> Relecture ${stepWord("review", p.steps.review)}</span>` : ""}${quiet ? `<small>${quiet}</small>` : ""}${p.missing ? `<br><small>${lacks(p)}</small>` : ""}</span></div>`;
       }).join("")}</td></tr>` : "");
   }
   function table() {

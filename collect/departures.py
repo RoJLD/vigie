@@ -36,6 +36,7 @@ NOW = dt.datetime.now(dt.timezone.utc)
 DEFAULTS = {
     "max_repos": 60,        # the most repositories read in one pass, the longest queues first
     "keep_minutes": 45,     # a repository where nothing moved keeps its row this long; 0: all are read at each pass
+    "fast_minutes": 10,     # merged sooner than this after its opening: the page shows it leaving as a jet
     "days": 2,              # the window of what came in and what went out
     "keep_calls": 1500,     # nothing is read when fewer calls than this are left for the hour
     "duration": r"\bin (\d+) s\b",   # how a commit status says how long its run took, when it does
@@ -52,7 +53,7 @@ CALL_SECONDS = 60           # one call that lasts longer is given up: that repos
 SHARE = 1000                # points an hour the board may take when it is read again and again: a fifth of GitHub's 5,000
 
 OPEN = """totalCount pageInfo{hasNextPage endCursor}
-   nodes{number title isDraft mergeable createdAt headRefOid additions deletions changedFiles
+   nodes{number title isDraft mergeable createdAt headRefOid additions deletions changedFiles labels(first:10){nodes{name}}
     files(first:50){nodes{path additions deletions}}
     commits(last:1){nodes{commit{statusCheckRollup{contexts(first:50){totalCount nodes{__typename
      ... on CheckRun{name status conclusion} ... on StatusContext{context state description}}}}}}}}"""
@@ -140,9 +141,10 @@ def planes_of(repo: dict, meets: dict, name: str, opts: dict, silent: bool) -> l
         rollup = last[0]["commit"]["statusCheckRollup"] if last else None
         tests = pr_tests.tests_of(rollup, opts, jobs=not silent)
         steps = pr_tests.steps_of(rollup, tests["state"], name, opts)
-        lacks = pr_tests.missing(state, tests["state"], steps)
+        proto = pr_tests.is_prototype(p, opts)
+        lacks = pr_tests.missing(state, tests["state"], steps, proto)
         out.append({"number": p["number"], "title": p["title"], "opened_at": p["createdAt"], "head": p.get("headRefOid"), "state": state,
-                    "meets": with_[:8], "tests": tests, "steps": steps, "missing": lacks,
+                    "meets": with_[:8], "tests": tests, "steps": steps, "missing": lacks, "prototype": proto,
                     "zone": pr_tests.zone_of(tests["state"], lacks), **pr_tests.size_of(p, opts)})
     return out
 
@@ -150,7 +152,7 @@ def planes_of(repo: dict, meets: dict, name: str, opts: dict, silent: bool) -> l
 def row_of(name: str, data: dict, opts: dict, shared: list[str], ci_says_nothing: str = "") -> dict:
     repo = data["repository"]
     opened, merged = repo["open"]["nodes"], repo["merged"]["nodes"]
-    prs = [{"repo": name, "number": p["number"], "draft": p["isDraft"], "files": [f["path"] for f in p["files"]["nodes"]]}
+    prs = [{"repo": name, "number": p["number"], "draft": p["isDraft"] or pr_tests.is_prototype(p, opts), "files": [f["path"] for f in p["files"]["nodes"]]}
            for p in opened]
     meets = tower.find_overlaps(prs, shared)
     lead = [minutes(when(p["createdAt"]), when(p["mergedAt"])) for p in merged]
@@ -171,7 +173,8 @@ def row_of(name: str, data: dict, opts: dict, shared: list[str], ci_says_nothing
     }
     row["prs"] = planes_of(repo, meets, name, opts, bool(ci_says_nothing))
     # What left the queue by the runway since yesterday: the page tells a merge from a pull request closed.
-    row["merged"] = [{"number": p["number"], "commit": (p.get("mergeCommit") or {}).get("oid")} for p in merged if p.get("number") and NOW - when(p["mergedAt"]) < dt.timedelta(days=1)]
+    row["merged"] = [{"number": p["number"], "commit": (p.get("mergeCommit") or {}).get("oid"),
+                      "minutes": round(minutes(when(p["createdAt"]), when(p["mergedAt"])), 1)} for p in merged if p.get("number") and NOW - when(p["mergedAt"]) < dt.timedelta(days=1)]
     row["state"], row["why"] = judge(row, opts)
     # How long the queue takes to empty at the window's pace if nothing came in. Said only when enough went out.
     ready = row["open"] - row["drafts"]
@@ -356,7 +359,7 @@ def main() -> int:
     rank = {"stuck": 0, "watch": 1, "ok": 2}
     rows.sort(key=lambda r: (rank[r["state"]], -r["open"], r["repo"]))
     others.sort(key=lambda r: (r["archived"], r["repo"].lower()))
-    text = json.dumps({"at": NOW.isoformat(), "days": opts["days"], "limits": opts["limits"], "sizes": sorted(opts["sizes"])[:4], "cost": cost,
+    text = json.dumps({"at": NOW.isoformat(), "days": opts["days"], "limits": opts["limits"], "sizes": sorted(opts["sizes"])[:4], "cost": cost, "fast_minutes": opts["fast_minutes"],
                        "floor_minutes": floor_minutes(cost), "repos": rows, "others": others,
                        "errors": errors}, ensure_ascii=False, indent=1)
     part = out / f"departures.{os.getpid()}.tmp"    # changed in one go: the server may read it, another pass may write it

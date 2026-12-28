@@ -30,6 +30,7 @@ DEFAULTS = {
     # Which commit statuses a merge asks for, by repository (globs): {"me/app": {"quick": ["ci/quick"], "full": ["ci/full"]}}.
     # A repository that names none: all its published tests together are its full ones.
     "proof": {},
+    "prototype": ["prototype"],         # the labels (globs, any case) of a pull request that is not meant to be merged
     "review": ["review", "*/review"],   # the commit status that says this very commit was read again by someone
     # Files a tool writes: their lines say nothing of how much there is to read.
     "generated": ["*pnpm-lock.yaml", "*package-lock.json", "*yarn.lock", "*uv.lock", "*poetry.lock", "*_generated*",
@@ -114,9 +115,15 @@ def steps_of(rollup: dict | None, tests: str, repo: str, opts: dict) -> dict:
             "full": step(asked["full"]) if asked.get("full") else whole, "review": step(opts["review"])}
 
 
-def missing(state: str, tests: str, steps: dict) -> list[str]:
+def is_prototype(pr: dict, opts: dict) -> bool:
+    """Said by a label, by nothing else: a title or a branch is not guessed."""
+    names = [x["name"].lower() for x in (pr.get("labels") or {}).get("nodes") or []]
+    return any(fnmatch.fnmatch(n, g.lower()) for n in names for g in opts["prototype"])
+
+
+def missing(state: str, tests: str, steps: dict, prototype: bool = False) -> list[str]:
     """What still holds a pull request, as codes; empty: every step to the merge is proven on its last commit."""
-    return [code for code, on in (("draft", state == "draft"), ("conflict", state == "conflict"), ("red", tests == "red"),
+    return [code for code, on in (("prototype", prototype), ("draft", state == "draft"), ("conflict", state == "conflict"), ("red", tests == "red"),
                                   ("full", steps["full"] != "ok"), ("review", steps["review"] != "ok")) if on]
 
 
@@ -124,6 +131,8 @@ def zone_of(tests: str, lacks: list[str]) -> str:
     """Where a pull request stands, from what it lacks (`missing`). By the runway, only what is proven: its full tests
     passed and its last commit was reviewed. A quick suite alone moves nothing. Jobs that wait for a machine are not in
     the hall of the tests: they are behind it."""
+    if "prototype" in lacks:
+        return "prototype"
     if "draft" in lacks:
         return "parked"
     if tests == "running":

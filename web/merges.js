@@ -127,7 +127,7 @@ export function mergeDesk({ short, find, onChange, onMerged }) {
   setInterval(() => { if (on && !document.hidden && current && OPEN.includes(current.state)) look(); }, 3000);
   look();
 
-  const can = (p) => on && typeof p.head === "string" && p.head.length === 40 && p.state !== "draft";
+  const can = (p) => on && typeof p.head === "string" && p.head.length === 40 && p.state !== "draft" && !p.prototype;
   return {
     on: () => on,
     can,

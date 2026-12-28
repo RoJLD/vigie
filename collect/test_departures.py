@@ -88,6 +88,17 @@ class Planes(unittest.TestCase):
         p = row(answer([opened(1, ["a.py"] * 6 + ["pnpm-lock.yaml"])]))["prs"][0]
         self.assertEqual((p["size"], p["lines"], p["by_tool"], p["files"], p["sure"]), (1, 60, 10, 7, True))
 
+    def test_a_merge_says_how_long_the_pull_request_was_open(self):
+        now, start = dep.NOW, dep.NOW - dt.timedelta(minutes=30)
+        one = {**merged(5), "number": 7, "createdAt": start.isoformat(), "mergedAt": (start + dt.timedelta(minutes=8)).isoformat(), "mergeCommit": {"oid": "abc"}}
+        old = {**one, "number": 6, "mergedAt": (now - dt.timedelta(days=2)).isoformat()}
+        self.assertEqual(row(answer(merged_=[one, old]))["merged"], [{"number": 7, "commit": "abc", "minutes": 8.0}])
+
+    def test_a_prototype_crosses_nobody(self):
+        proto = {**opened(2, ["a"]), "labels": {"nodes": [{"name": "prototype"}]}}
+        got = row(answer([opened(1, ["a"]), proto]))
+        self.assertEqual([(p["number"], p["prototype"], p["meets"], p["zone"]) for p in got["prs"]], [(1, False, [], "waiting"), (2, True, [], "prototype")])
+
     def test_without_a_test_nothing_is_proven(self):
         p = row(answer([opened(1, ["a"])]))["prs"][0]
         self.assertEqual((p["zone"], p["missing"], p["steps"]), ("waiting", ["full", "review"], {"quick": None, "full": "none", "review": "none"}))

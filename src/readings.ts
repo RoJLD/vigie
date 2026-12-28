@@ -289,13 +289,13 @@ function planeTests(value: unknown): Json {
 function departures(d: Json | null): Json | null {
   if (!d) return null;
   return {
-    ...pick(d, ["at", "days", "limits", "cost", "sizes"]),
+    ...pick(d, ["at", "days", "limits", "cost", "sizes", "fast_minutes"]),
     repos: rows(d.repos).map((r) => ({
       ...pick(r, ["repo", "url", "state", "open", "read", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h", "private", "fork", "read_at"]),
-      merged: rows(r.merged).map((m) => Number(m.number)),
+      merged: rows(r.merged).map((m) => ({ number: Number(m.number), minutes: typeof m.minutes === "number" ? m.minutes : null })),
       why: Array.isArray(r.why) ? r.why.map(String) : [],
       prs: rows(r.prs).map((p) => ({
-        ...pick(p, ["number", "title", "opened_at", "head", "state", "zone", "size", "lines", "by_tool", "files", "sure", "steps"]),
+        ...pick(p, ["number", "title", "opened_at", "head", "state", "zone", "size", "lines", "by_tool", "files", "sure", "steps", "prototype"]),
         missing: Array.isArray(p.missing) ? p.missing.map(String) : null,
         meets: Array.isArray(p.meets) ? p.meets.map(Number) : [],
         tests: planeTests(p.tests),
@@ -306,9 +306,9 @@ function departures(d: Json | null): Json | null {
   };
 }
 
-// The pull requests of the last board, "owner/name#7" to the commit it showed.
+// The pull requests of the last board, "owner/name#7" to the commit it showed; a prototype is not one that can be merged.
 export function headsOf(dir: string): Map<string, string> {
-  return new Map(rows(load(join(dir, "departures.json"))?.repos).flatMap((r) => rows(r.prs).map((p) => [`${String(r.repo)}#${Number(p.number)}`, String(p.head ?? "")] as [string, string])));
+  return new Map(rows(load(join(dir, "departures.json"))?.repos).flatMap((r) => rows(r.prs).filter((p) => p.prototype !== true).map((p) => [`${String(r.repo)}#${Number(p.number)}`, String(p.head ?? "")] as [string, string])));
 }
 
 export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now(), ranking: string | null = null): Json {

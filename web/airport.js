@@ -8,9 +8,10 @@
 // behind the other (parking.js, banks), so that each stays wide enough to be read.
 import * as THREE from "/vendor/three-0.187.0.js";
 import { banks, park } from "/parking.js";
-import { merge, planes as planeKinds } from "/planes.js";
+import { jet, merge, planes as planeKinds } from "/planes.js";
 
 export const PLANE = { free: "#338ced", crossing: "#f08238", conflict: "#dc3c3d", draft: "#8b95a3" };
+const BARE = "#c3cf7a"; // a prototype: the primer of a plane nobody has painted
 export const LAMP = { ok: "#2fc447", bad: "#f06a6b", run: "#58a6ff", wait: "#fbb315", none: "#5b6573" };
 export const LANE = { stuck: "#f06a6b", watch: "#fbb315", ok: "#2fc447" };
 
@@ -22,7 +23,8 @@ const GHOSTS = 48;
 const USUAL = 2; // the plane of a pull request whose size was not read, and of the white ones that take off
 // The mast over a plane, from the bottom: one light per step to the merge. An older reading has its tests alone.
 const OLD = { green: "ok", red: "bad", running: "run", queued: "wait" };
-const mast = (p) => (p.steps ? [p.steps.quick, p.steps.full, p.steps.review].filter((s) => s != null) : [OLD[p.tests.state] || "none"]);
+const mast = (p) => (p.prototype ? [] : p.steps ? [p.steps.quick, p.steps.full, p.steps.review].filter((s) => s != null) : [OLD[p.tests.state] || "none"]);
+const paint = (p) => (p.prototype ? BARE : PLANE[p.state] || PLANE.free);
 const kindOf = (p) => (Number.isInteger(p.size) && p.size >= 0 && p.size <= 4 ? p.size : USUAL);
 
 // ---- the sky over a lane: where its queue goes (0: stable, 1: it grows a little, 2: it grows fast)
@@ -107,8 +109,10 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
     ghost: new THREE.MeshStandardMaterial({ vertexColors: true, color: "#fff", transparent: true, opacity: 0.75, roughness: 0.4 }),
     hall: new THREE.MeshStandardMaterial({ color: "#a596ff", transparent: true, opacity: 0.2, roughness: 0.3, depthWrite: false }),
     hallDull: new THREE.MeshStandardMaterial({ color: "#b9c1cc", transparent: true, opacity: 0.2, roughness: 0.3, depthWrite: false }),
+    wake: new THREE.MeshBasicMaterial({ color: "#fff", transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false }),
     gate: Object.fromEntries(Object.entries(LANE).map(([k, c]) => [k, mat(c, { emissive: c, emissiveIntensity: 0.35 })])),
   };
+  const swift = jet(), wake = new THREE.ConeGeometry(0.07, 1, 8).rotateX(-Math.PI / 2).translate(0, 0, -0.5); // from the nozzle, thinner and thinner
   const bulb = new THREE.SphereGeometry(0.17, 12, 8);
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.4, 40), new THREE.MeshBasicMaterial({ color: "#fff", transparent: true, opacity: 0.95, toneMapped: false }));
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(LW - 0.2, 1), new THREE.MeshBasicMaterial({ color: "#9fc9ff", transparent: true, opacity: 0.16, depthWrite: false }));
@@ -121,7 +125,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
   ring.visible = halo.visible = false;
   scene.add(ring, halo);
 
-  let repos = [], places = [], order = [], far = -40, world = null, fleet = [], lamps = null, ghosts = null, flying = [], phase = [], signs = [], built = [], days = 2, sheds = [], cols = 1, field = 0, lights = [], trips = [], leaving = [], was = null, rows = banks([]);
+  let repos = [], places = [], order = [], far = -40, world = null, fleet = [], lamps = null, ghosts = null, flying = [], phase = [], signs = [], built = [], days = 2, sheds = [], cols = 1, field = 0, lights = [], trips = [], leaving = [], was = null, rows = banks([]), fast = 10;
   let sel = { lane: -1, plane: -1 }, moving = true, dirty = true, W = 1, H = 1, touched = false, dead = false, sized = false;
   const o = new THREE.Object3D(), color = new THREE.Color(), v = new THREE.Vector3();
   const X = (i) => (i % rows.per - (rows.per - 1) / 2) * LW, Z = (i) => rows.base[Math.floor(i / rows.per)] ?? 0;
@@ -130,7 +134,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
   function stand() {
     places = repos.map((r) => {
       const length = r.tests ? 1.9 + Math.min(60, r.tests.run) * 0.17 : 1.9, back = HALL - length, at = [];
-      const zone = { ready: [], review: [], control: [], waiting: [], parked: [] };
+      const zone = { ready: [], review: [], control: [], waiting: [], parked: [], prototype: [] };
       r.prs.forEach((p, index) => (zone[p.zone] || zone.waiting).push({ index, ...kinds[kindOf(p)] }));
       const put = (list, from, room) => {
         const { at: spots, end } = park(list, from, room);
@@ -141,7 +145,8 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
       put(zone.review, REVIEW, -HALL + REVIEW - 0.8);
       put(zone.control, HALL - 0.2, length - 0.4);
       const end = put(zone.waiting, back - 0.6);
-      return { at, length, back, end: put(zone.parked, end - (zone.parked.length ? 1.2 : 0)) };
+      const last = put(zone.parked, end - (zone.parked.length ? 1.2 : 0)), pad = last - 1.4;
+      return zone.prototype.length ? { at, length, back, pad, end: put(zone.prototype, pad - 0.3) - 0.3 } : { at, length, back, end: last };
     });
     rows = banks(places.map((p) => Math.min(-40, p.end) - 3));
     places.forEach((p, i) => { p.at = p.at.map(([x, z]) => [X(i) + x, Z(i) + z]); });
@@ -187,6 +192,12 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
         } else if (r.private === false) lay(0.1, 0.02, 10.8, M.white, edge - s * 0.12, 0.04, 6);
       }
       lay(LW - 1.2, 0.02, 0.14, M.white, x, 0.02, REVIEW + 0.5);
+      // the prototypes' own pad, marked out on the ground
+      const { pad, end } = places[i];
+      if (pad !== undefined) {
+        for (const z of [pad, end]) lay(LW - 0.9, 0.02, 0.16, M.fence, x, 0.03, z);
+        for (const s of [-1, 1]) lay(0.16, 0.02, pad - end, M.fence, x + s * (LW / 2 - 0.53), 0.03, (pad + end) / 2);
+      }
       for (let z = 1.5; z < (r.fork ? 6.4 : 9.4); z += 2.3) lay(0.16, 0.02, 1.1, M.white, x, 0.04, z);
       for (const s of [-1.5, -0.9, 0.9, 1.5]) lay(0.28, 0.02, 1.4, M.white, x + s, 0.04, 10.5);
       lay(LW - 0.9, 1.7, length, r.tests ? M.hall : M.hallDull, x, 0.88, HALL - length / 2);
@@ -235,7 +246,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
         const [x, z] = places[i].at[j];
         o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.position.set(x, 0, z); o.updateMatrix();
         mesh.setMatrixAt(k, o.matrix);
-        mesh.setColorAt(k, color.set(PLANE[repos[i].prs[j].state] || PLANE.free));
+        mesh.setColorAt(k, color.set(paint(repos[i].prs[j])));
       });
       mesh.computeBoundingSphere();
       return { mesh, who };
@@ -287,7 +298,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
   // ---- what changed since the last reading, shown moving: from where each plane stood to where it stands now
   const key = (r, p) => r.repo + "#" + p.number;
   function remember() {
-    was = new Map(repos.flatMap((r, i) => r.prs.map((p, j) => [key(r, p), { lane: r.repo, number: p.number, off: places[i].at[j][0] - X(i), z: places[i].at[j][1] - Z(i), kind: kindOf(p), state: p.state }])));
+    was = new Map(repos.flatMap((r, i) => r.prs.map((p, j) => [key(r, p), { lane: r.repo, number: p.number, off: places[i].at[j][0] - X(i), z: places[i].at[j][1] - Z(i), kind: kindOf(p), paint: paint(p) }])));
   }
   function changes(before) {
     const lane = new Map(repos.map((r, i) => [r.repo, i]));
@@ -301,14 +312,22 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
     for (const [id, old] of before) {
       const i = lane.get(old.lane);
       if (here.has(id) || i === undefined || leaving.length >= 24) continue;
-      depart(i, old.kind, old.state, [X(i) + old.off, Z(i) + old.z], (repos[i].merged || []).includes(old.number));
+      const gone = (repos[i].merged || []).find((m) => m.number === old.number);
+      depart(i, old, [X(i) + old.off, Z(i) + old.z], Boolean(gone), gone?.minutes != null && gone.minutes < fast);
     }
   }
-  function depart(i, kind, state, [x, z], merged) {
-    const mesh = new THREE.Mesh(kinds[kind].geometry, new THREE.MeshStandardMaterial({ vertexColors: true, color: PLANE[state] || PLANE.free, roughness: 0.42 }));
+  // `quick`: it was open for a few minutes only. It leaves as a jet, as long as its own plane and of its colour.
+  function depart(i, { kind, paint: colour }, [x, z], merged, quick) {
+    const mesh = new THREE.Mesh(quick ? swift : kinds[kind].geometry, new THREE.MeshStandardMaterial({ vertexColors: true, color: colour, roughness: 0.42 }));
     mesh.position.set(x, 0, z);
+    if (quick) {
+      mesh.scale.setScalar(kinds[kind].long);
+      const trail = new THREE.Mesh(wake, M.wake);
+      trail.position.set(0, 0.12, -0.5);
+      mesh.add(trail);
+    }
     scene.add(mesh);
-    leaving.push({ mesh, x: X(i), base: Z(i), merged, speed: 3, t: 0 });
+    leaving.push({ mesh, x: X(i), base: Z(i), merged, quick, speed: quick ? 5 : 3, t: 0 });
   }
   function travel(dt) {
     if (trips.length) {
@@ -332,7 +351,8 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
         if (l.merged) {
           // to the middle of its runway, then off
           q.x += (l.x - q.x) * Math.min(1, dt * 1.5);
-          l.speed += dt * (q.z - l.base > -2 ? 14 : 5);
+          l.speed += dt * (q.z - l.base > -2 ? 14 : 5) * (l.quick ? 1.8 : 1);
+          if (l.quick) l.mesh.children[0].scale.z = Math.min(9, l.speed * 0.28);
           q.z += l.speed * dt;
           const up = Math.max(0, q.z - l.base - 5);
           q.y = up * up * 0.018 + up * 0.05;
@@ -629,6 +649,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
       repos = d.repos.map((r) => ({ ...r, prs: r.prs || [] }));
       sheds = d.others || [];
       days = d.days || 2;
+      fast = d.fast_minutes ?? 10;
       stand();
       build();
       if (before) changes(before);
@@ -658,7 +679,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
       lights.forEach((l, n) => { if (l.i === i && l.j === j) lamps.setMatrixAt(n, o.matrix); });
       lamps.instanceMatrix.needsUpdate = true;
       was?.delete(key(repos[i], p));
-      if (moving) depart(i, kindOf(p), p.state, places[i].at[j], true);
+      if (moving) depart(i, { kind: kindOf(p), paint: paint(p) }, places[i].at[j], true, Date.now() - Date.parse(p.opened_at) < fast * 60e3);
       renderer.shadowMap.needsUpdate = true;
       dirty = true;
     },

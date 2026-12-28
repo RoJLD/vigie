@@ -117,7 +117,7 @@ describe("asking for merges", () => {
 
 describe("who may ask", () => {
   const readings = mkdtempSync(join(tmpdir(), "vigie-"));
-  writeFileSync(join(readings, "departures.json"), JSON.stringify({ repos: [{ repo: "me/app", prs: [{ number: 1, head: HEAD }] }] }));
+  writeFileSync(join(readings, "departures.json"), JSON.stringify({ repos: [{ repo: "me/app", prs: [{ number: 1, head: HEAD }, { number: 2, head: HEAD, prototype: true }] }] }));
   const folder = join(readings, "requests");
   const app = createApp({ readings, merges: folder });
   const HOST = "127.0.0.1:8940", PAGE = `http://${HOST}`;
@@ -141,6 +141,7 @@ describe("who may ask", () => {
     expect((await post({ host: "evil.example.org", origin: "http://evil.example.org", ...key })).status).toBe(403);
     expect((await post({ host: HOST, ...key })).status).toBe(403);
     expect(existsSync(folder)).toBe(false);
+    expect((await post({ host: HOST, origin: PAGE, ...key }, { prs: [pr(2)] })).status).toBe(409); // a prototype, never
     const res = await post({ host: HOST, origin: PAGE, ...key });
     expect(res.status).toBe(200);
     const { id } = (await res.json()) as { id: string };

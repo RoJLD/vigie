@@ -114,6 +114,18 @@ class Zones(unittest.TestCase):
         self.assertEqual(zone("free", [status("ci/quick", "SUCCESS"), read], proof=proof), "waiting")
         self.assertEqual(zone("free", [status("ci/quick", "SUCCESS"), full, read], proof=proof), "ready")
 
+    def test_a_prototype_is_said_by_its_label_and_stands_apart_whatever_its_tests(self):
+        def pr(*names):
+            return {"title": "A prototype of the door", "labels": {"nodes": [{"name": n} for n in names]}}
+        self.assertTrue(pt.is_prototype(pr("ui", "Prototype"), pt.DEFAULTS))
+        self.assertFalse(pt.is_prototype(pr("ui"), pt.DEFAULTS))        # a title is not guessed
+        self.assertFalse(pt.is_prototype({"labels": None}, pt.DEFAULTS))
+        self.assertTrue(pt.is_prototype(pr("kind/mock-up"), {**pt.DEFAULTS, "prototype": ["*/mock*"]}))
+        done = {"quick": None, "full": "ok", "review": "ok"}
+        self.assertEqual(pt.zone_of("green", pt.missing("free", "green", done, True)), "prototype")
+        self.assertEqual(pt.zone_of("running", pt.missing("draft", "running", done, True)), "prototype")
+        self.assertEqual(pt.zone_of("green", pt.missing("free", "green", done)), "ready")
+
     def test_the_steps_say_what_is_proven_and_what_nobody_said(self):
         opts = {**pt.DEFAULTS, "proof": {"me/app": {"quick": ["ci/quick"], "full": ["ci/full"]}}}
         rollup = {"contexts": {"totalCount": 2, "nodes": [status("ci/quick", "SUCCESS"), status("review", "PENDING")]}}

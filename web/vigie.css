@@ -123,7 +123,7 @@ section.off, .head.off { display: none !important; }
 #lanegrid .pr a { font-weight: 400; overflow-wrap: anywhere; } #lanegrid .pr.here { outline: 2px solid var(--accent); }
 .tchip { display: inline-block; border: 1px solid var(--line); border-radius: 12px; padding: 1px 9px; margin: 0 5px 4px 0; }
 .t-green { color: var(--c-free); } .t-red { color: var(--c-conflict); } .t-running { color: var(--c-ci_run); } .t-queued { color: var(--c-hold); } .t-none, .t-refused { color: var(--muted); }
-.p-free { background: #338ced; } .p-crossing { background: #f08238; } .p-conflict { background: #dc3c3d; } .p-draft { background: #8b95a3; }
+.p-free { background: #338ced; } .p-crossing { background: #f08238; } .p-conflict { background: #dc3c3d; } .p-draft { background: #8b95a3; } .p-proto { background: #c3cf7a; }
 #lanegrid .p-free { background: var(--c-free); } #lanegrid .p-crossing { background: var(--c-ordered); } #lanegrid .p-conflict { background: var(--c-conflict); } #lanegrid .p-draft { background: var(--c-draft); }
 .dot-green, .dot-running, .dot-queued, .dot-red, .dot-none { border-radius: 50% !important; } .dot-queued { background: #fbb315; } .dot-green { background: #2fc447; } .dot-running { background: #58a6ff; } .dot-red { background: #f06a6b; } .dot-none { background: #8b95a3; }
 .airstage { position: relative; height: min(70vh, 700px); min-height: 420px; border-radius: 10px; overflow: hidden; background: #1b2940; color: #f1f3f6; }
