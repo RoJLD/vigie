@@ -10,7 +10,7 @@ const WHY = {
   no_full_ci: "les tests complets n’ont pas tourné sur ce commit", full_ci_running: "ses tests complets tournent encore", full_ci_red: "ses tests complets ont échoué",
   full_ci_stale: "ses tests complets datent d’avant un changement qui la touche", not_read: "elle n’est pas encore relue", read_refused: "sa relecture demande une correction",
   read_not_comment: "sa relecture ne mène pas à un commentaire de cette PR", read_other_head: "le commentaire de relecture parle d’un autre commit", read_unsigned: "le commentaire de relecture ne dit pas qui l’a écrit",
-  read_own_thread: "elle a été relue par le fil qui l’a écrite", too_many_files: "elle change plus de 100 fichiers : à fusionner à la main",
+  read_own_thread: "elle a été relue par le fil qui l’a écrite", read_author_unknown: "son texte ne dit pas quel fil l’a écrite", too_many_files: "elle change plus de 100 fichiers : à fusionner à la main",
   interrupted: "la passe de fusion s’est interrompue avant de la traiter", bad_request: "la demande n’a pas pu être lue",
   version_not_explicit: "une PR de version doit être choisie elle-même", dependabot_not_explicit: "une PR Dependabot doit être choisie elle-même",
   public_repo: "les dépôts publics ne sont pas encore pris en charge", public_check: "le contrôle public ne passe pas", not_listed: "ce dépôt n’accepte pas la fusion sur demande",
