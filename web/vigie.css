@@ -232,3 +232,6 @@ h3.sub { margin: 18px 0 8px; font-size: 13px; letter-spacing: .06em; text-transf
 h3.arrhead { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
 h3.arrhead .meta { font-weight: 400; margin-left: 8px; }
 tr.arrmoved td:first-child { box-shadow: inset 3px 0 0 var(--accent, var(--ink)); }
+.arrwhen { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
+details.arrrest { margin-top: 8px; }
+details.arrrest summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }

@@ -12,6 +12,8 @@ const WORD = { gap: "En panne ou absent", late: "En retard", unknown: "Non lu", 
 /** @type {Record<string, string>} */
 const TONE = { gap: "--v-phantom", late: "--c-hold", unknown: "--c-draft", ok: "--v-verified" };
 export const RECENT_HOURS = 24;
+// The lines a quay shows before folding the rest: what changed lately, then what is wrong.
+const SHOWN = 10;
 
 // How long ago, in words a board shows. null when the date cannot be read.
 /** @param {unknown} since @param {number} now @returns {string | null} */
@@ -76,15 +78,20 @@ export function arrivalsBoard() {
       el("arrquays").innerHTML = read.map((q) => {
         const c = q.counts;
         const head = `<h3 class="arrhead">${esc(q.machine)} <span class="meta">${q.rows.length} unité(s) : ${c.ok} à jour, ${c.late} en retard, ${c.gap} en panne ou absentes, ${c.unknown} non lues</span></h3>`;
-        const rows = q.rows.map((/** @type {any} */ r) => {
+        const line = (/** @type {any} */ r) => {
           const when = ago(r.since, now);
           const left = r.was && WORD[r.was] ? ` · avant : ${String(WORD[r.was]).toLowerCase()}` : "";
           return `<tr${r.changed ? ' class="arrmoved"' : ""}><td style="text-align:left;white-space:normal"><b style="font-weight:500">${esc(r.name)}</b><br><span class="meta">${esc(r.kind)}${wantedText(r.wanted) ? " · " + esc(wantedText(r.wanted)) : ""}</span></td>` +
             `<td style="text-align:left;color:var(${TONE[r.state] || "--muted"});font-weight:500">${esc(WORD[r.state] || r.state)}</td>` +
             `<td style="text-align:left;white-space:normal;font-size:12.5px;color:var(--muted)">${esc(r.why)}</td>` +
-            `<td style="text-align:left;white-space:nowrap" class="num">${when ? esc(when) + esc(left) : '<span class="meta">non daté</span>'}</td></tr>`;
-        }).join("");
-        return `<div class="arrquay">${head}<div class="scroll"><table><tr><th style="text-align:left">Unité</th><th style="text-align:left">État</th><th style="text-align:left">Ce qui est lu</th><th style="text-align:left">Vu ainsi</th></tr>${rows}</table></div></div>`;
+            `<td style="text-align:left;white-space:nowrap" class="arrwhen">${when ? esc(when) + esc(left) : '<span class="meta">non daté</span>'}</td></tr>`;
+        };
+        // What asks for a look is shown; the rest (up to date, or not read) waits folded, so that a quay stays short.
+        const look = q.rows.filter((/** @type {any} */ r) => r.changed || r.state === "gap" || r.state === "late").slice(0, SHOWN);
+        const rest = q.rows.filter((/** @type {any} */ r) => !look.includes(r));
+        const table = (/** @type {any[]} */ rows) => `<div class="scroll"><table><tr><th style="text-align:left">Unité</th><th style="text-align:left">État</th><th style="text-align:left">Ce qui est lu</th><th style="text-align:left">Vu ainsi</th></tr>${rows.map(line).join("")}</table></div>`;
+        return `<div class="arrquay">${head}${look.length ? table(look) : '<p class="meta">Rien ne demande un regard sur ce quai.</p>'}` +
+          (rest.length ? `<details class="arrrest"><summary>${rest.length} autre(s) unité(s) de ce quai</summary>${table(rest)}</details>` : "") + "</div>";
       }).join("");
       el("arrnote").textContent = (unread.length ? `Quais non lus : ${unread.map((q) => `${q.machine} (${q.rows.length})`).join(", ")}. ` : "") +
         `« Vu ainsi » est la date du premier relevé qui a vu cet état, pas l'instant du changement. ` +
