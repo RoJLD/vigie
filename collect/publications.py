@@ -20,7 +20,9 @@ then. Everything else is under the optional `publications` key; DEFAULTS below i
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import fnmatch
+import http.client
 import json
 import os
 import re
@@ -368,13 +370,21 @@ PROJECT_PAGES = 10      # 100 projects each
 # a commit status, in the words of every code host: None while it has not ended
 GITLAB_CONCLUSION = {"success": "success", "failed": "failure", "canceled": "cancelled", "skipped": "skipped",
                      "manual": "action_required"}
-GITLAB_RUNNING = ("created", "pending", "running", "preparing", "scheduled", "waiting_for_resource")
+GITLAB_RUNNING = ("created", "pending", "running", "preparing", "scheduled", "waiting_for_resource", "canceling")
+UNREADABLE = "jeton illisible : la variable que la configuration nomme tient un caractère qu'un en-tête ne porte pas"
 
 
 def token_of(src: dict) -> str:
     """The token of a source, from the variable it names; '' when it holds none or something no header can carry."""
     token = os.environ.get(src.get("token_env") or "", "").strip()
     return token if token.isprintable() else ""
+
+
+def token_state(src: dict) -> str:
+    """off (nothing set: the source is not asked for), unreadable (something set that cannot be sent), or on."""
+    if not os.environ.get(src.get("token_env") or "", "").strip():
+        return "off"
+    return "on" if token_of(src) else "unreadable"
 
 
 def getter(base: str, token: str, header: str, before: str = ""):
@@ -388,37 +398,59 @@ def getter(base: str, token: str, header: str, before: str = ""):
             return None, f"HTTP {e.code}"
         except ValueError as e:                 # a refused header is quoted whole in its message
             return None, type(e).__name__
-        except (urllib.error.URLError, OSError) as e:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
             why = f"{type(e).__name__}: {e}"
             return None, (why.replace(token, "***") if token else why)[:200]
     return get
 
 
 def paged(get, path: str, pages: int, enough=lambda rows: False, size: int = PAGE,
-          word: str = "per_page") -> tuple[list | None, bool, str]:
+          word: str = "per_page", to_empty: bool = False) -> tuple[list | None, bool, str]:
     """(the rows read, whether the list was read to its end, why not). Pages are asked until the list ends,
-    `enough(rows)` says so, or `pages` were read. `size` and `word`: how this code host is asked for a page."""
+    `enough(rows)` says so, or `pages` were read. `size` and `word`: how this code host is asked for a page.
+    `to_empty`: the code host may give smaller pages than asked, so only an empty page is the end."""
     rows: list = []
     for page in range(1, pages + 1):
         got, err = get(f"{path}{'&' if '?' in path else '?'}{word}={size}&page={page}")
+        if got is not None and not isinstance(got, list):
+            got, err = None, "réponse inattendue : pas une liste"
         if got is None:
             return (rows, False, err) if rows else (None, False, err)
         rows += got
-        if len(got) < size:
+        if not got or (len(got) < size and not to_empty):
             return rows, True, ""
         if enough(rows):
             break
     return rows, False, ""
 
 
+def dropped(rows: list, tags: list) -> str:
+    """Why the tags read are not all the tags given: rows without what a tag needs are left out, and said."""
+    n = len(rows) - len(tags)
+    return f"{n} tag(s) donnés sans nom, sans commit ou sans date : laissés de côté" if n else ""
+
+
+def by_date(tags: list[dict]) -> list[dict]:
+    """Newest first, by the moment itself: two dates written in two time zones do not order as text."""
+    def moment(t: dict) -> float:
+        try:
+            when = dt.datetime.fromisoformat(t["date"].replace("Z", "+00:00"))
+            return (when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)).timestamp()
+        except ValueError:
+            return 0.0
+    return sorted(tags, key=moment, reverse=True)
+
+
 def gitlab_tags(rows: list[dict]) -> list[dict]:
-    """Tags as the rules above read them. `oid` is what the tag name points at: a tag object when annotated."""
+    """Tags as the rules above read them. A tag is annotated when it points at a tag object, not at its commit;
+    `oid` is what the tag name points at."""
     out = []
     for t in rows:
         commit = t.get("commit") or {}
         date = t.get("created_at") or commit.get("committed_date") or commit.get("created_at")
-        if commit.get("id") and date:
-            out.append({"name": t["name"], "date": date, "commit": commit["id"], "annotated": bool(t.get("message")),
+        if t.get("name") and commit.get("id") and date:
+            annotated = t["target"] != commit["id"] if t.get("target") else t.get("created_at") is not None
+            out.append({"name": t["name"], "date": date, "commit": commit["id"], "annotated": annotated,
                         "oid": t.get("target") or commit["id"]})
     return out
 
@@ -454,8 +486,10 @@ def gitlab_pull(requests: list[dict] | None, commit: str, err: str = "") -> tupl
         made = [m.get("merge_commit_sha"), m.get("squash_commit_sha")]
         return m.get("state") == "merged" and (commit in made or (not any(made) and m.get("sha") == commit))
     m = next((x for x in requests if is_it(x)), None)
-    return ({"number": m.get("iid"), "merged_at": m.get("merged_at"), "base": m.get("target_branch", "")}
-            if m else None), ""
+    if m is None:
+        return None, ""
+    when = {"merged_at": m["merged_at"]} if m.get("merged_at") else {"merged_at_unread": "date non donnée par l'hébergeur"}
+    return {"number": m.get("iid"), **when, "base": m.get("target_branch", "")}, ""
 
 
 def gitlab_checks(statuses: list[dict] | None, err: str = "") -> tuple[list[dict] | None, str]:
@@ -514,7 +548,10 @@ def gitlab_project(p: dict, pub: dict, get) -> dict:
         row["versions_unread"] = because("l'hébergeur n'a pas donné ses tags", err)
         kept = []
     else:
-        kept = version_tags(gitlab_tags(found), pub["tag_pattern"], pub["tags"], whole_tags)
+        tags = gitlab_tags(found)
+        if dropped(found, tags):
+            row["tags_unread"], whole_tags = dropped(found, tags), False
+        kept = version_tags(tags, pub["tag_pattern"], pub["tags"], whole_tags)
         wanted_tags = {t["name"] for t in kept}
         releases, whole, why = paged(get, api + "/releases", RELEASE_PAGES,
                                      lambda rows: wanted_tags <= {r.get("tag_name") for r in rows}) \
@@ -563,36 +600,43 @@ def gitlab(src: dict, pub: dict, get=None) -> tuple[list[dict], str]:
 # ---------------------------------------------------------------- forgejo (and gitea)
 
 FJ_PAGE = 50            # the most a Forgejo gives in a page unless its own settings say otherwise
-FJ_CONCLUSION = {"success": "success", "failure": "failure", "error": "failure", "warning": "neutral"}
+# the code host's own words, as GitHub's statuses give them: an « error » stays one
+FJ_CONCLUSION = {"success": "success", "failure": "failure", "error": "error", "warning": "neutral",
+                 "skipped": "skipped"}
 
 
 def fj_paged(get, path: str, pages: int, enough=lambda rows: False):
-    return paged(get, path, pages, enough, FJ_PAGE, "limit")
+    """An administrator may set this code host's pages smaller than asked: only an empty page ends a list."""
+    return paged(get, path, pages, enough, FJ_PAGE, "limit", to_empty=True)
 
 
 def forgejo_tags(rows: list[dict]) -> list[dict]:
-    """A tag is annotated when its own id is not the commit's: `oid` is then the tag object."""
+    """A tag is annotated when its own id is not the commit's: `oid` is then the tag object. A tag given without
+    its id keeps `oid` None: whether it is annotated, and so its signature, was not read."""
     out = []
     for t in rows:
         commit = t.get("commit") or {}
-        if commit.get("sha") and commit.get("created"):
-            oid = t.get("id") or commit["sha"]
+        if t.get("name") and commit.get("sha") and commit.get("created"):
+            oid = t.get("id")
             out.append({"name": t["name"], "date": commit["created"], "commit": commit["sha"],
-                        "annotated": oid != commit["sha"], "oid": oid})
+                        "annotated": bool(oid) and oid != commit["sha"], "oid": oid})
     return out
 
 
-def forgejo_signature(annotated: bool, got: dict | None, err: str) -> tuple[str | None, str]:
-    if not annotated:
+def forgejo_signature(t: dict, got: dict | None, err: str) -> tuple[str | None, str]:
+    """This code host answers for a tag with the verification of its commit when the tag itself carries no
+    signature (and one of its kin always does): only a verification made on the tag's own text is the tag's.
+    That text begins with « object »; a commit's begins with « tree ». Anything else is `unknown`."""
+    if t["oid"] is None:
+        return None, "l'hébergeur n'a pas donné l'identifiant du tag : annoté ou non, signé ou non, non lu"
+    if not t["annotated"]:
         return signature_of(None, False), ""
     if got is None:
         return None, because("l'hébergeur n'a pas donné l'objet du tag", err)
-    v = got.get("verification")
-    if v is None:
+    v = got.get("verification") or {}
+    if not (v.get("payload") or "").startswith("object "):
         return "unknown", ""
-    if v.get("verified"):
-        return "verified", ""
-    return ("unsigned" if "not_signed" in (v.get("reason") or "") or not v.get("signature") else "signed"), ""
+    return ("verified" if v.get("verified") else "signed"), ""
 
 
 def forgejo_pull(got: dict | None, commit: str, err: str) -> tuple[dict | None, str]:
@@ -642,7 +686,7 @@ def forgejo_packages(rows: list[dict] | None, whole: bool, err: str = "") -> tup
 
 
 def forgejo_repo(name: str, pub: dict, get, packages: dict | None, packages_why: str) -> dict:
-    api = f"/repos/{name}"
+    api = "/repos/" + "/".join(urllib.parse.quote(part, safe="") for part in name.split("/"))
     info, err = get(api)
     row = {"codehost": "forgejo", "source": "", "repo": name}
     if info is None:
@@ -655,9 +699,14 @@ def forgejo_repo(name: str, pub: dict, get, packages: dict | None, packages_why:
     found, whole_tags, err = fj_paged(get, api + "/tags", TAG_PAGES)
     if found is None:
         row["versions_unread"] = because("l'hébergeur n'a pas donné ses tags", err)
+    elif not whole_tags:
+        # the tags read are not known to be the newest: no version is given rather than maybe the wrong ones
+        row["versions_unread"] = because(f"plus de {len(found)} tags : liste non lue en entier", err)
     else:
-        tags = sorted(forgejo_tags(found), key=lambda t: t["date"], reverse=True)
-        kept = version_tags(tags, pub["tag_pattern"], pub["tags"], whole_tags)
+        tags = by_date(forgejo_tags(found))
+        if dropped(found, tags):
+            row["tags_unread"] = dropped(found, tags)
+        kept = version_tags(tags, pub["tag_pattern"], pub["tags"], not dropped(found, tags))
         wanted_tags = {t["name"] for t in kept}
         releases, whole, why = fj_paged(get, api + "/releases", RELEASE_PAGES,
                                         lambda rows: wanted_tags <= {r.get("tag_name") for r in rows}) \
@@ -666,20 +715,20 @@ def forgejo_repo(name: str, pub: dict, get, packages: dict | None, packages_why:
         for i, t in enumerate(kept):
             v = {"tag": t["name"], **{k: t[k] for k in ("commit", "date", "annotated", "previous", "previous_unread")
                                       if k in t}}
+            if t["oid"] is None:
+                del v["annotated"]
             signed = get(f"{api}/git/tags/{t['oid']}") if t["annotated"] else (None, "")
-            with_unread(v, "signature", *forgejo_signature(t["annotated"], *signed))
+            with_unread(v, "signature", *forgejo_signature(t, *signed))
             with_unread(v, "release", *release_of(t["name"], releases, whole, why))
             at = f"{api}/commits/{t['commit']}"
             request, why_not = get(at + "/pull")
             with_unread(v, "pull", *forgejo_pull(request, t["commit"], why_not))
             if i < pub["checks"]:
-                with_unread(v, "checks", *forgejo_checks(*get(at + "/status")))
+                with_unread(v, "checks", *forgejo_checks(*get(at + f"/status?limit={FJ_PAGE}")))
             else:
                 v["checks_unread"] = f"seuls les {pub['checks']} derniers tags ont leurs vérifications lues"
             versions.append(v)
         row["versions"] = versions
-        if not whole_tags and len(kept) < pub["tags"]:
-            row["older_versions_unread"] = "des tags plus anciens n'ont pas été lus : d'autres versions peuvent exister"
     mine = [{**p, "visibility": row["visibility"]} for p in (packages or {}).get(row["repo"].lower(), [])]
     with_unread(row, "packages", mine, packages_why)
     row["deployments_unread"] = "cet hébergeur ne tient pas de liste de déploiements"
@@ -707,6 +756,21 @@ def forgejo(src: dict, pub: dict, get=None) -> tuple[list[dict], str]:
 # the optional sources: read only once their token is set; github is always read
 READERS = {"gitlab": gitlab, "forgejo": forgejo}
 
+def keep_previous(repos: list[dict], sources: list[dict], previous: dict | None) -> tuple[list[dict], list[dict]]:
+    """(the repositories to write, the sources that answered in part). A source that failed or answered in part
+    keeps its repositories of the previous reading, and says since when (`kept_from`); the sources that answered
+    whole are written fresh. One source in trouble never holds back another's reading."""
+    cut = [s for s in sources if s["error"] and s["error"] != NOT_YET]
+    for s in cut:
+        old = [r for r in (previous or {}).get("repos") or [] if r.get("source") == s["name"]]
+        if old:
+            repos = [r for r in repos if r.get("source") != s["name"]] + old
+            before = next((p for p in previous.get("sources") or [] if p.get("name") == s["name"]), {})
+            # kept twice in a row: still the day it was really read
+            s["count"], s["kept_from"] = len(old), before.get("kept_from") or previous.get("at")
+    return repos, cut
+
+
 def settings(cfg: dict) -> dict:
     return {**DEFAULTS, **(cfg.get("publications") or {})}
 
@@ -727,8 +791,10 @@ def main() -> int:
         row = {"name": src["name"], "type": src["type"], "count": 0, "error": ""}
         if src["type"] == "github":
             got, row["error"] = github(src, pub)
-        elif not token_of(src):
+        elif token_state(src) == "off":
             got, row["off"] = [], OFF          # optional and not set up: said, and no error to show
+        elif token_state(src) == "unreadable":
+            got, row["error"] = [], UNREADABLE
         elif src["type"] in READERS:
             got, row["error"] = READERS[src["type"]](src, pub)
         else:
@@ -737,17 +803,16 @@ def main() -> int:
             r["source"] = src["name"]
         repos += got
         sources.append({**row, "count": len(got)})
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        previous = json.loads((out / "publications.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        previous = None
+    repos, cut = keep_previous(repos, sources, previous)
     repos.sort(key=lambda r: (r["codehost"], r["repo"].lower()))
     doc = {"schema": SCHEMA, "at": NOW.isoformat(timespec="minutes"),
            "settings": {k: pub[k] for k in ("tag_pattern", "tags", "checks", "active_days", "deployments")},
            "sources": sources, "repos": repos}
-    out.mkdir(parents=True, exist_ok=True)
-    cut = [s for s in sources if s["error"] and s["error"] != NOT_YET]
-    if cut and (out / "publications.json").exists():
-        # a source that answered half must not replace a whole reading by a poorer one
-        for s in cut:
-            print(f"source {s['name']} ({s['type']}): {s['error']} -- la lecture précédente reste")
-        return 1
     (out / "publications.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     versions = [v for r in repos for v in r.get("versions") or []]
     print(f"{len(repos):4}  dépôts, {sum(bool(r.get('versions')) for r in repos)} avec un tag de version")

@@ -291,7 +291,8 @@ class Sources(unittest.TestCase):
 
 
 def answers(table):
-    """A code host made of invented answers: get(path) -> the answer of the longest key the path holds, else 404."""
+    """A code host made of invented answers: get(path) -> the answer of the longest key the path holds, else 404.
+    A list is its first page: any page after it is empty, unless the key itself names a page."""
     asked = []
 
     def get(path):
@@ -299,6 +300,8 @@ def answers(table):
         for part in sorted(table, key=len, reverse=True):
             if path == part[:-1] if part.endswith("$") else part in path:      # « …$ »: the whole path, nothing after
                 got = table[part]
+                if isinstance(got, list) and "page=" not in part and "&page=" in path and not path.endswith("&page=1"):
+                    return [], ""
                 return (None, got) if isinstance(got, str) else (got, "")
         return None, "HTTP 404"
     return get, asked
@@ -368,10 +371,28 @@ class GitLab(unittest.TestCase):
         self.assertEqual(row["deployments"], [{"environment": "production", "ref": "v1.1.0", "commit": "bbb",
                                                "at": "2026-01-10T10:06:00Z", "state": "success"}])
 
-    def test_only_reads_are_asked(self):
-        _, _, asked = self.read()
-        self.assertTrue(asked)
-        self.assertTrue(all(a.startswith("/projects") for a in asked))
+    def test_an_annotated_tag_is_one_that_points_at_a_tag_object_whatever_its_message(self):
+        got = pub.gitlab_tags([{"name": "v1.0.0", "message": "", "target": "tag-object", "created_at": "2026-01-01T09:00:00Z",
+                                "commit": {"id": "aaa"}},
+                               {"name": "v0.9.0", "message": "words", "target": "zzz", "created_at": None,
+                                "commit": {"id": "zzz", "committed_date": "2025-12-01T09:00:00Z"}}])
+        self.assertEqual([(t["name"], t["annotated"]) for t in got], [("v1.0.0", True), ("v0.9.0", False)])
+
+    def test_tags_left_out_are_said(self):
+        rows, _, _ = self.read({"/repository/tags?": self.TAGS[:1] + [{"name": "v1.0.0", "commit": {}}]})
+        self.assertTrue(rows[0]["tags_unread"])
+        self.assertTrue(rows[0]["versions"][0]["previous_unread"])
+
+    def test_a_merge_date_not_given_is_not_null(self):
+        got, _ = pub.gitlab_pull([{"iid": 4, "state": "merged", "merge_commit_sha": "bbb", "target_branch": "main"}], "bbb")
+        self.assertNotIn("merged_at", got)
+        self.assertTrue(got["merged_at_unread"])
+
+    def test_an_answer_that_is_no_list_is_no_answer(self):
+        get, _ = answers({"/x": {"message": "401 Unauthorized"}})
+        rows, whole, err = pub.paged(get, "/x", 3)
+        self.assertEqual((rows, whole), (None, False))
+        self.assertTrue(err)
 
     def test_an_annotated_tag_without_a_signature_is_unsigned_and_a_failed_call_is_unread(self):
         rows, _, _ = self.read({"/tags/v1.1.0/signature": "HTTP 404"})
@@ -428,6 +449,81 @@ class GitLab(unittest.TestCase):
         get, asked = answers({"&page=1": [{"n": i} for i in range(pub.PAGE)], "&page=2": [{"n": "last"}]})
         rows, whole, _ = pub.paged(get, "/x?y=1", 5)
         self.assertEqual((len(rows), whole, asked), (pub.PAGE + 1, True, ["/x?y=1&per_page=100&page=1", "/x?y=1&per_page=100&page=2"]))
+
+
+class OneSourceInTrouble(unittest.TestCase):
+    def test_it_keeps_its_own_previous_repositories_and_holds_back_nobody(self):
+        previous = {"at": "2026-01-09T10:00+00:00", "sources": [{"name": "Other"}],
+                    "repos": [{"source": "Other", "repo": "team/project", "versions": [{"tag": "v1.0.0"}]},
+                              {"source": "Hub", "repo": "me/app", "versions": []}]}
+        fresh = [{"source": "Hub", "repo": "me/app", "versions": [{"tag": "v2.0.0"}]}]
+        sources = [{"name": "Hub", "type": "github", "count": 1, "error": ""},
+                   {"name": "Other", "type": "gitlab", "count": 0, "error": "non joint (HTTP 401)"}]
+        repos, cut = pub.keep_previous(fresh, sources, previous)
+        self.assertEqual([(r["source"], r["versions"]) for r in repos],
+                         [("Hub", [{"tag": "v2.0.0"}]), ("Other", [{"tag": "v1.0.0"}])])
+        self.assertEqual([s["name"] for s in cut], ["Other"])
+        self.assertEqual((sources[1]["count"], sources[1]["kept_from"]), (1, "2026-01-09T10:00+00:00"))
+        self.assertNotIn("kept_from", sources[0])
+
+    def test_kept_twice_it_still_says_the_day_it_was_read(self):
+        previous = {"at": "2026-01-10T10:00+00:00", "sources": [{"name": "Other", "kept_from": "2026-01-09T10:00+00:00"}],
+                    "repos": [{"source": "Other", "repo": "team/project"}]}
+        sources = [{"name": "Other", "type": "gitlab", "count": 0, "error": "non joint"}]
+        pub.keep_previous([], sources, previous)
+        self.assertEqual(sources[0]["kept_from"], "2026-01-09T10:00+00:00")
+
+    def test_with_nothing_before_what_was_read_is_written_and_no_reader_yet_is_no_trouble(self):
+        sources = [{"name": "Other", "type": "gitlab", "count": 1, "error": "liste des projets non lue en entier"},
+                   {"name": "Odd", "type": "elsewhere", "count": 0, "error": pub.NOT_YET}]
+        repos, cut = pub.keep_previous([{"source": "Other", "repo": "team/project"}], sources, None)
+        self.assertEqual((len(repos), [s["name"] for s in cut]), (1, ["Other"]))
+
+    def test_a_value_that_cannot_be_sent_is_an_error_and_nothing_set_is_off(self):
+        example = json.loads((Path(pub.__file__).parent / "config.example.json").read_text(encoding="utf-8"))
+        src = next(s for s in example["sources"] if s["type"] == "gitlab")
+        for held, state in (("", "off"), ("   ", "off"), ("a\tb", "unreadable"), ("abc", "on")):
+            with mock.patch.dict("os.environ", {src["token_env"]: held}):
+                self.assertEqual(pub.token_state(src), state)
+
+
+class Asking(unittest.TestCase):
+    """What really leaves for a code host, with the network replaced."""
+
+    def test_a_read_and_nothing_else_with_the_proof_in_a_header_no_redirect_carries(self):
+        seen = []
+
+        class Answer:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self):
+                return b"[]"
+
+        def urlopen(req, timeout=None):
+            seen.append(req)
+            return Answer()
+        with mock.patch("urllib.request.urlopen", urlopen):
+            got, why = pub.getter("https://git.example.org/api/v4", "abc", "X-Proof")("/projects?per_page=100&page=1")
+        req = seen[0]
+        self.assertEqual((got, why), ([], ""))
+        self.assertEqual((req.get_method(), req.data), ("GET", None))
+        self.assertNotIn("abc", req.full_url)
+        self.assertEqual(req.unredirected_hdrs.get("X-proof"), "abc")
+        self.assertNotIn("X-proof", req.headers)
+
+    def test_a_broken_answer_is_a_reason_not_a_crash(self):
+        import http.client
+
+        def rest(url, token, header, raw=False):
+            raise http.client.IncompleteRead(b"")
+        with mock.patch.object(pub, "rest", rest):
+            got, why = pub.getter("https://git.example.org/api", "abc", "X-Proof")("/x")
+        self.assertIsNone(got)
+        self.assertIn("IncompleteRead", why)
 
 
 class WhatWasSentStaysOut(unittest.TestCase):
@@ -499,7 +595,8 @@ class Forgejo(unittest.TestCase):
         new, old = row["versions"]                               # newest first, whatever the order of the list
         self.assertEqual(new, {
             "tag": "v1.1.0", "commit": "bbb", "date": "2026-01-10T09:00:00Z", "annotated": True,
-            "previous": {"tag": "v1.0.0", "commit": "aaa"}, "signature": "unsigned",
+            # the verification given is not made on the tag's own text: not the tag's, so unknown
+            "previous": {"tag": "v1.0.0", "commit": "aaa"}, "signature": "unknown",
             "release": {"draft": False, "prerelease": True, "published_at": "2026-01-10T10:05:00Z",
                         "url": "https://git.example.org/team/project/releases/tag/v1.1.0",
                         "assets": [{"name": "project-1.1.0.zip", "size": 2048}]},
@@ -545,10 +642,62 @@ class Forgejo(unittest.TestCase):
         self.assertEqual([("repo_unread" in r, "versions" in r) for r in rows], [(False, True), (True, False)])
 
     def test_a_signature_the_code_host_cannot_check_and_one_it_does_not_speak_of(self):
-        self.assertEqual(pub.forgejo_signature(True, {"verification": {"verified": True}}, ""), ("verified", ""))
-        self.assertEqual(pub.forgejo_signature(True, {"verification": {"verified": False, "reason": "gpg.error.no_gpg_keys_found",
-                                                                      "signature": "-----BEGIN"}}, ""), ("signed", ""))
-        self.assertEqual(pub.forgejo_signature(True, {}, ""), ("unknown", ""))
+        tag = {"oid": "tag-object", "annotated": True}
+        on_the_tag = "object bbb\ntype commit\ntag v1.1.0\n"
+        self.assertEqual(pub.forgejo_signature(tag, {"verification": {"verified": True, "payload": on_the_tag}}, ""),
+                         ("verified", ""))
+        self.assertEqual(pub.forgejo_signature(tag, {"verification": {"verified": False, "payload": on_the_tag,
+                                                                     "reason": "gpg.error.no_gpg_keys_found"}}, ""),
+                         ("signed", ""))
+        self.assertEqual(pub.forgejo_signature(tag, {}, ""), ("unknown", ""))
+
+    def test_the_verification_of_the_commit_is_not_the_tag_s(self):
+        # an unsigned annotated tag on a verified commit: the code host answers with the commit's verification
+        of_the_commit = {"verification": {"verified": True, "payload": "tree abc\nparent def\n"}}
+        self.assertEqual(pub.forgejo_signature({"oid": "tag-object", "annotated": True}, of_the_commit, ""),
+                         ("unknown", ""))
+
+    def test_a_tag_given_without_its_id_has_its_signature_unread(self):
+        tags = [{"name": "v1.0.0", "commit": {"sha": "aaa", "created": "2026-01-01T09:00:00Z"}}]
+        rows, _, _ = self.read({"/repos/team/project/tags": tags})
+        v = rows[0]["versions"][0]
+        self.assertNotIn("signature", v)
+        self.assertNotIn("annotated", v)
+        self.assertTrue(v["signature_unread"])
+
+    def test_a_small_page_is_not_the_end_of_a_list(self):
+        # an administrator set the pages to one row: the second tag is on the second page
+        one, two = self.HOST["/repos/team/project/tags"]
+        tags = "/repos/team/project/tags?limit=50&page="
+        rows, _, asked = self.read({tags + "1": [one], tags + "2": [two], tags + "3": []})
+        self.assertEqual([v["tag"] for v in rows[0]["versions"]], ["v1.1.0", "v1.0.0"])
+        self.assertEqual(sum("/tags?" in a for a in asked), 3)
+
+    def test_more_tags_than_are_read_give_no_version_rather_than_maybe_the_wrong_ones(self):
+        full = [{"name": f"v0.{i}.0", "id": f"c{i}", "commit": {"sha": f"c{i}", "created": "2026-01-01T09:00:00Z"}}
+                for i in range(pub.FJ_PAGE)]
+        rows, _, _ = self.read({f"/repos/team/project/tags?limit=50&page={n}": full
+                                for n in range(1, pub.TAG_PAGES + 1)})
+        self.assertNotIn("versions", rows[0])
+        self.assertTrue(rows[0]["versions_unread"])
+
+    def test_tags_left_out_are_said_and_the_one_before_is_then_unread(self):
+        tags = self.HOST["/repos/team/project/tags"][1:] + [{"name": "v0.9.0", "id": "x", "commit": {"sha": "x"}}]
+        rows, _, _ = self.read({"/repos/team/project/tags": tags})
+        self.assertTrue(rows[0]["tags_unread"])
+        self.assertNotIn("previous", rows[0]["versions"][0])
+        self.assertTrue(rows[0]["versions"][0]["previous_unread"])
+
+    def test_dates_of_two_time_zones_order_by_the_moment(self):
+        got = pub.by_date([{"date": "2026-01-10T09:00:00Z"}, {"date": "2026-01-10T10:30:00+02:00"},
+                           {"date": "2026-01-10T09:30:00+00:00"}])
+        self.assertEqual([t["date"] for t in got],
+                         ["2026-01-10T09:30:00+00:00", "2026-01-10T09:00:00Z", "2026-01-10T10:30:00+02:00"])
+
+    def test_a_name_with_a_space_is_asked_as_a_path_can_carry_it(self):
+        get, asked = answers({})
+        pub.forgejo({**self.SRC, "repos": ["team/my project"]}, pub.DEFAULTS, get)
+        self.assertIn("/repos/team/my%20project", asked)
 
 
 class Lists(unittest.TestCase):

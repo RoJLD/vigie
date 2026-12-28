@@ -12,8 +12,9 @@ python -m unittest test_publications     # the rules and what a failed call leav
 Some minutes for a hundred repositories on a loaded computer: a handful of calls per version and one per active
 repository. `run_all.py` therefore runs it with the slow readings, not at each pass.
 
-When a source answers only in part, the reading already there stays and the script ends in error: a poorer reading
-never replaces a whole one.
+A source that fails or answers only in part keeps its own repositories of the reading already there, says since
+when in `kept_from`, and the script ends in error. The other sources are written fresh: one source in trouble never
+holds back another's reading, and a poorer reading never replaces a whole one.
 
 It does not read pull requests (`departures.py`, `tower.py`), nor say what waits for a tag (`release_train.py`), nor
 what runs on a machine.
@@ -24,10 +25,11 @@ what runs on a machine.
   its default branch.
 - **Its last version tags** (`tags`, five by default, by `tag_pattern`): the commit the tag points at, its date, its
   signature (the words of `release_train.py`: `verified`, `signed`, `unsigned`, `light`, `unknown`), and the tag before
-  it with its commit, so that a reader can list what one version brought. « Before » is by the date of the tagged
-  commit, among the tags of the same family (`kit-v1.2.0` follows a `kit-v…`), not by version number: a fix tagged on
-  an older line after a newer version follows that newer version. A tag that points at another tag, a tree or a
-  file is left out. Older tags are asked only while the versions wanted are not all there, a thousand tags at most.
+  it with its commit, so that a reader can list what one version brought. « Before » is by the date the tag was made (the tagged commit's for a lightweight tag), among the tags of the same
+  family (`kit-v1.2.0` follows a `kit-v…`), not by version number: a fix tagged on an older line after a newer
+  version follows that newer version. A tag that points at another tag, a tree or a file is left out. Older tags
+  are asked only while the versions wanted are not all there, a thousand tags at most; on Forgejo every tag is
+  read, five hundred at most, and beyond that no version is given.
 - **The release** the code host publishes for the tag: draft, pre-release, date, and each file with its size and its
   digest when the code host gives one. `null` means the code host answered that the tag has no release. Its text is
   not kept.
@@ -49,14 +51,16 @@ or `null` is always an answer of the code host, never a call that failed.
 | Field | Unread when |
 |---|---|
 | `signature_unread`, `pull_unread` | the code host did not answer |
-| `release_unread` | the code host did not answer, or the tag's release was not in the five hundred releases read |
+| `release_unread` | the code host did not answer, or the tag's release was not in the releases read (five hundred; two hundred and fifty on Forgejo) |
 | `checks_unread` | the code host did not answer, or gave more checks than one page holds; `checks` beyond the last `checks` tags |
 | `previous_unread` (a version), `older_versions_unread` (a repository) | older tags exist that were not read: the tag before, or other versions, may be among them |
-| `packages_unread` | the sign-in may not list packages, the code host did not answer, or a registry holds a hundred packages or more |
+| `packages_unread` | the sign-in may not list packages, the code host did not answer, or the list is longer than what is read: a hundred packages of one kind on GitHub, a hundred package versions of a project on GitLab, two hundred of an owner on Forgejo |
+| `tags_unread` (a repository, GitLab and Forgejo) | some tags came without a name, a commit or a date and were left out: a version may be missing, and the oldest version read then says `previous_unread` |
+| `merged_at_unread` (a pull request, GitLab) | the code host gave the merge request without the date of its merge |
 | `deployments_unread` | the repository is archived or was not pushed within `active_days`; the code host did not answer |
 | `state_unread` (a deployment) | the code host did not answer for its state |
 | `versions_unread` (a package) | the code host gave the package without its versions |
-| `versions_unread` (a repository, GitLab and Forgejo) | the code host did not give its tags |
+| `versions_unread` (a repository, GitLab and Forgejo) | the code host did not give its tags; on Forgejo, also when it has more than five hundred |
 | `repo_unread` (Forgejo) | a repository the source names did not answer: not found, or private without a token. The row holds nothing else |
 | `conclusion_unread` (a check, GitLab and Forgejo) | the code host gave a state this collector does not know |
 
@@ -77,11 +81,17 @@ What the three do not say in the same way:
 | A check | check runs and statuses, `kind` says which | statuses | statuses |
 | A package's visibility | its own | its project's | its repository's |
 | Deployments | read | read | `deployments_unread`: the code host keeps no such list |
-| An unsigned annotated tag | `unsigned` | `unsigned` (the code host answers that it carries no signature) | `unsigned` |
+| An annotated tag's signature | `verified`, `signed`, `unsigned` | `verified`, `signed`, and `unsigned` when the code host answers that it carries none | `verified` or `signed` only when the verification is made on the tag's own text; else `unknown`, because the code host then answers with its commit's. Never `unsigned` |
+| A check that failed to run | `error` (a status) | `failure` | `error` |
+| A package | listed for its owner, shown on the repository it is tied to | listed for its project | listed for its owner, shown on the repository it is linked to; one linked to none is not written |
+
+To check on a first real run of GitLab: whether the statuses of a tag's own pipeline come without naming the tag
+(the documentation says the default branch is assumed), and whether one job run twice comes twice.
 
 GitLab and Forgejo are optional. A source whose `token_env` names a variable that holds nothing is **off**: the
 reading lists it with `off` and no `error`, so no page has anything to warn about, and nothing is asked of the
-code host. To turn one on:
+code host. A variable that holds something no header can carry (a tab, a line break inside) is an `error`, not
+off. To turn one on:
 
 1. On the code host, create a token that can only read: `read_api` on GitLab; `read:repository` (and
    `read:package`) on Forgejo.
