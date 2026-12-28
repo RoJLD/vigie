@@ -21,18 +21,20 @@ chosen is kept by the browser. A plane stands where its tests put it (`zone`):
 |---|---|
 | `ready`, by the runway | its tests passed, or its repository has none |
 | `control`, in the hall | its tests are running |
-| `waiting`, behind the hall | no result yet, a red one, or a conflict |
+| `waiting`, behind the hall | no result yet, jobs that wait for a machine, a red result, or a conflict |
 | `parked`, at the far end | a draft |
 
 The hall is as long as the tests last, the strip behind it as long as 1 run in 10 waits. The light over a plane is the
 state of its tests; hovering, clicking or the arrow keys say them by category. The table says the same under each line.
 The airport needs WebGL: without it the table stays. Its library (`web/vendor/three-0.187.0.js`, MIT) is loaded only
-when the view is opened.
+when the view is opened; `docs/VENDOR.md` says how that file is made.
 
 ### The tests of a pull request
 
 - The jobs the code host runs (check runs) are read one by one, while they run too, and gathered by their name into
   `categories` (`[[name, regular expression], ...]`, the first that fits; the others are « Autres vérifications »).
+- Jobs left and not one under way: they wait for a machine (`queued`, an amber light). It is the lack of room this board
+  looks for, so it is never shown as tests running.
 - A commit status is a category of its own, under the name `status_names` gives it (`{"ci/quick": "Suite courte"}`), else
   its context. While it is pending, a text of the form « step 3 of 7: The bus's tests, 12 of 40 files » is read as where
   the run is; any other text is not guessed.
@@ -113,7 +115,7 @@ stays. One call is given up after a minute.
              "tests": {"wait", "wait_high", "run", "n"} | null, "tests_unread", "empty_h" | null,          // minutes, but empty_h
              "prs": [{"number", "title", "opened_at", "state": "free|crossing|conflict|draft", "meets": [number],
                       "zone": "ready|control|waiting|parked",
-                      "tests": {"state": "green|red|running|none|refused", "partial",
+                      "tests": {"state": "green|red|running|queued|none|refused", "partial",
                                 "cats": [{"name", "total", "done", "bad", "run", "step", "files": [done, all] | null,
                                           "seconds"}]}}]}] }
 ```

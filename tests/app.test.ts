@@ -92,6 +92,9 @@ describe("app", () => {
     expect(body.departures.repos[0].prs[0]).toMatchObject({ number: 3, zone: "control", meets: [4], tests: { state: "running", partial: false } });
     expect(body.departures.repos[0].prs[0].tests.cats[0]).toMatchObject({ done: 6, total: 7, files: [49, 112] });
     expect(JSON.stringify(body)).not.toContain("secret/path");
+    // a reading written before the pull requests were in it
+    const before = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [{ repo: "me/app", url: "u", state: "ok", open: 9 }] } });
+    expect(before.departures.repos[0].prs).toEqual([]);
   });
 
   it("never lets the page or a proxy keep the readings", async () => {

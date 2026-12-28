@@ -7,7 +7,7 @@
 import * as THREE from "/vendor/three-0.187.0.js";
 
 export const PLANE = { free: "#338ced", crossing: "#f08238", conflict: "#dc3c3d", draft: "#8b95a3" };
-export const LAMP = { green: "#2fc447", red: "#f06a6b", running: "#58a6ff", none: "#8b95a3", refused: "#8b95a3" };
+export const LAMP = { green: "#2fc447", red: "#f06a6b", running: "#58a6ff", queued: "#fbb315", none: "#8b95a3", refused: "#8b95a3" };
 export const LANE = { stuck: "#f06a6b", watch: "#fbb315", ok: "#2fc447" };
 
 const LW = 5.4; // the width of a lane
@@ -241,6 +241,8 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     sun.shadow.camera.updateProjectionMatrix();
 
     for (const s of signs) s.remove();
+    sizes = [];
+    stage.classList.toggle("many", repos.length > 12);
     signs = repos.map((r, i) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -291,7 +293,12 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     Object.assign(V, keep);
     return found;
   }
-  const whole = () => fit(-0.1, W > 760 ? 0.4 : 0.8, W > 760 ? 0.17 : 0.22);
+  // The room left under the runways is the signs': as many rows as their names need, so that they cover no plane.
+  function whole() {
+    measure();
+    const rows = Math.min(3, Math.max(1, Math.ceil(sizes.reduce((sum, [w]) => sum + w + 6, 0) / (W * 0.8)))), tall = sizes.length ? sizes[0][1] + 3 : 0;
+    return fit(-0.1, W > 760 ? 0.4 : 0.8, Math.min(0.5, 0.06 + rows * tall * 2 / H));
+  }
   function go(to) {
     if (moving) goal = { ...V, ...to };
     else { Object.assign(V, to); goal = null; }
@@ -311,17 +318,25 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     stage.append(e);
     return [e, z];
   });
+  // Their sizes change with a reading or with the frame only: read once, not at each picture.
+  let sizes = [], zoneSizes = [];
+  function measure() {
+    if (sizes.length === signs.length && sizes.every(([w]) => w)) return;
+    sizes = signs.map((b) => [b.offsetWidth, b.offsetHeight]);
+    zoneSizes = zones.map(([e]) => e.offsetWidth);
+  }
   const screen = (x, y, z) => { v.set(x, y, z).project(camera); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H, v.z]; };
   function put(e, x, y, shown) {
     e.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
     e.style.visibility = shown ? "visible" : "hidden";
   }
   function writeSigns() {
+    measure();
     const taken = [[], [], []];      // three rows, so that two names never cover each other
     signs.map((b, i) => [b, screen(X(i), 0, 12.4), i])
       .sort((a, b) => (b[2] === sel.lane) - (a[2] === sel.lane) || a[1][0] - b[1][0])
       .forEach(([b, [px, py, depth], i]) => {
-        const w = b.offsetWidth, h = b.offsetHeight, x = px - w / 2;
+        const [w, h] = sizes[i], x = px - w / 2;
         const row = taken.findIndex((r) => r.every(([from, to]) => x > to + 3 || x + w < from - 3));
         const shown = row >= 0 && x > -w * 0.4 && x < W - w * 0.6 && depth < 1 && py > -20 && py < H + 60;
         if (shown) taken[row].push([x, x + w]);
@@ -329,10 +344,10 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
         b.classList.toggle("here", i === sel.lane);
         put(b, x, Math.min(py + Math.max(0, row) * (h + 3), low), shown);
       });
-    for (const [e, z] of zones) {
-      const [x, y, depth] = screen(-repos.length * LW / 2 - 0.6, 0, z), w = e.offsetWidth;
-      put(e, x - w - 4, y - 10, repos.length && x - w > 4 && y > 8 && y < H - 16 && depth < 1);
-    }
+    zones.forEach(([e, z], k) => {
+      const [x, y, depth] = screen(-repos.length * LW / 2 - 0.6, 0, z);
+      put(e, Math.max(4, x - zoneSizes[k] - 4), y - 10, repos.length && x > 0 && y > 8 && y < H - 16 && depth < 1);
+    });
   }
 
   function mark() {
@@ -495,6 +510,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     renderer.setSize(W, H, false);
     camera.aspect = W / H;
     camera.updateProjectionMatrix();
+    sizes = [];
     if (repos.length && (!sized || (sel.lane < 0 && !touched))) { Object.assign(V, whole()); sized = true; }
     dirty = true;
   }

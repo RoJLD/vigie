@@ -121,6 +121,9 @@ Without the setting the block is not drawn.
 Not done yet: the Forgejo and GitLab adapters are written from their API documentation and have not run against a
 live server.
 
+The one library of the page, three.js, is in `web/vendor/`: `docs/VENDOR.md` says where it comes from and how to make the
+file again, byte for byte.
+
 ### On a schedule
 
 ```powershell

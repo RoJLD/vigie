@@ -41,7 +41,7 @@ def of_status(ctx: dict, names: dict) -> dict:
         cat["run"] = 1
         step = STEP.match(text)
         if step:
-            n, m = int(step[1]), max(int(step[1]), int(step[2]))
+            n, m = max(1, int(step[1])), max(1, int(step[1]), int(step[2]))
             cat.update(total=m, done=n - 1, step=step[3], files=[int(step[4]), int(step[5])] if step[4] else None)
         return cat
     took = SECONDS.search(text)
@@ -49,8 +49,10 @@ def of_status(ctx: dict, names: dict) -> dict:
 
 
 def tests_of(rollup: dict | None, opts: dict, jobs: bool = True) -> dict:
-    """{"state": green|red|running|none|refused, "cats": [...], "partial"}. Without `jobs` the check runs are left out:
-    the code host refuses to start them, and `refused` says that nothing else speaks for this pull request."""
+    """{"state": green|red|running|queued|none|refused, "cats": [...], "partial"}. `queued`: some jobs are left and not
+    one is under way, so they wait for a machine: the lack of room this board looks for, never shown as work. Without
+    `jobs` the check runs are left out: the code host refuses to start them, and `refused` says that nothing else
+    speaks for this pull request."""
     found = (rollup or {}).get("contexts") or {"totalCount": 0, "nodes": []}
     cats, by_name = [], {}
     for x in found["nodes"]:
@@ -68,18 +70,19 @@ def tests_of(rollup: dict | None, opts: dict, jobs: bool = True) -> dict:
     order = [c for c, _ in opts["categories"]] + [OTHER]
     cats = sorted(cats, key=lambda c: c["name"]) + sorted(by_name.values(), key=lambda c: order.index(c["name"]))
     partial = found["totalCount"] > len(found["nodes"])
-    state = ("running" if any(c["done"] < c["total"] for c in cats) else "red" if any(c["bad"] for c in cats)
+    state = ("running" if any(c["run"] for c in cats) else "queued" if any(c["done"] < c["total"] for c in cats) else "red" if any(c["bad"] for c in cats)
              else "none" if partial or not cats and jobs else "green" if cats else "refused")
     return {"state": state, "cats": cats, "partial": partial}
 
 
 def zone_of(state: str, tests: str, tested: bool) -> str:
     """Where a pull request stands. `state`: free, crossing, conflict or draft. `tested`: the repository's pull requests
-    do get tests, so one without any result still waits for them; elsewhere nothing holds it."""
+    do get tests, so one without any result still waits for them; elsewhere nothing holds it. Jobs that wait for a
+    machine are not in the hall of the tests: they are behind it."""
     if state == "draft":
         return "parked"
     if tests == "running":
         return "control"
-    if state == "conflict" or tests == "red" or tests == "none" and tested:
+    if state == "conflict" or tests in ("red", "queued") or tests == "none" and tested:
         return "waiting"
     return "ready"

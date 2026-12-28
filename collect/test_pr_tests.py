@@ -29,6 +29,13 @@ class Jobs(unittest.TestCase):
         self.assertEqual(cats(got), {"Compatibilité": (1, 1, 1, 0), "Écriture du code": (1, 1, 0, 0),
                                      "Tests sous Windows": (1, 3, 0, 1), pt.OTHER: (1, 1, 0, 0)})
 
+    def test_jobs_that_only_wait_for_a_machine_are_not_tests_under_way(self):
+        got = tests(job("tests (linux)", "QUEUED"), job("tests (windows)", "QUEUED"))
+        self.assertEqual((got["state"], pt.zone_of("free", got["state"], True)), ("queued", "waiting"))
+        self.assertEqual(tests(job("lint"), job("tests (linux)", "QUEUED"))["state"], "queued")     # the rest waits
+        self.assertEqual(tests(job("tests (linux)", "QUEUED"), job("lint", "IN_PROGRESS"))["state"], "running")
+        self.assertEqual(tests(job("tests (linux)", "QUEUED"), status("ci/local", "PENDING"))["state"], "running")
+
     def test_red_once_over_and_green_only_when_all_was_read(self):
         self.assertEqual(tests(job("tests"), job("lint", conclusion="CANCELLED"))["state"], "red")
         self.assertEqual(tests(job("tests"))["state"], "green")
@@ -49,6 +56,8 @@ class Statuses(unittest.TestCase):
                          ("running", "Suite entière", 6, 7, 1, "The app's tests", [49, 112]))
         c = tests(status("ci/local", "PENDING", "step 8 of 7: One more"))["cats"][0]
         self.assertEqual((c["done"], c["total"], c["step"], c["files"]), (7, 8, "One more", None))
+        c = tests(status("ci/local", "PENDING", "step 0 of 0: Not yet"))["cats"][0]
+        self.assertEqual((c["done"], c["total"]), (0, 1))       # never under zero: it is drawn as a width
 
     def test_another_text_is_never_read_as_one(self):
         c = tests(status("ci/other", "PENDING", "3 of 7 done"))["cats"][0]

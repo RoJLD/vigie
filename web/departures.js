@@ -11,7 +11,7 @@ const LANE = { stuck: ["■", "Bouchon"], watch: ["▲", "À surveiller"], ok: [
 const WHY = { no_room: "les tests attendent une place", long_tests: "les tests sont longs", same_files: "des PR prêtes changent les mêmes fichiers",
   grows: "il entre plus de PR qu’il n’en sort", slow: "les PR restent ouvertes longtemps, cause non mesurée" };
 const PLANE = { free: "Libre", crossing: "En croise une autre", conflict: "En conflit", draft: "Brouillon" };
-const TESTS = { green: ["✓", "Tests réussis"], red: ["✕", "Tests en échec"], running: ["◐", "Tests en cours"], none: ["–", "Rien de publié"], refused: ["–", "Tests refusés"] };
+const TESTS = { green: ["✓", "Tests réussis"], red: ["✕", "Tests en échec"], running: ["◐", "Tests en cours"], queued: ["◌", "Attendent une machine"], none: ["–", "Rien de publié"], refused: ["–", "Tests refusés"] };
 const why = (r) => r.why.map((w) => WHY[w] || w).join(", ");
 
 // ---- one pull request's tests, in words
@@ -68,7 +68,7 @@ export function departuresBoard({ short }) {
     const free = Math.max(0, read - r.drafts - r.conflicts - r.crossing), unread = Math.max(0, r.open - read), wide = opened.has(r.repo);
     const count = {};
     for (const p of prs) count[p.tests.state] = (count[p.tests.state] || 0) + 1;
-    const said = ["green", "red", "running"].filter((k) => count[k]).map((k) => `<span class="t-${k}" title="${TESTS[k][1]}">${TESTS[k][0]}</span> ${nb(count[k])}`).join(" · ");
+    const said = ["green", "red", "running", "queued"].filter((k) => count[k]).map((k) => `<span class="t-${k}" title="${TESTS[k][1]}">${TESTS[k][0]}</span> ${nb(count[k])}`).join(" · ");
     return `<tr data-lane="${esc(r.repo)}"${picked.repo === r.repo ? ' class="here"' : ""}><td>${prs.length ? `<button class="more" data-more="${i}" aria-expanded="${wide}" aria-label="Les PR de ${esc(short(r.repo))}">${wide ? "▾" : "▸"}</button>` : '<span class="more"></span>'}<a href="${href(r.url)}">${esc(short(r.repo))}</a></td>` +
       `<td class="dstate ${esc(r.state)}"><i aria-hidden="true">${s[0]}</i> ${s[1]}${r.why.length ? `<br><small>${esc(why(r))}</small>` : ""}</td>` +
       `<td>${bar([[free, "--c-free"], [Math.max(0, read - r.drafts - r.conflicts - free), "--c-ordered"], [r.conflicts, "--c-conflict"], [r.drafts, "--c-draft"], [unread, "--line"]], top)}${nb(r.open)}${r.crossing ? `, dont ${nb(r.crossing)} qui se croisent` : ""}${said ? `<br><small>tests : ${said}</small>` : ""}${unread ? `<br><small>${nb(read)} lues sur ${nb(r.open)} : le reste n’est pas trié</small>` : ""}</td>` +
@@ -109,7 +109,7 @@ export function departuresBoard({ short }) {
   function pick(lane, plane) {
     const r = d.repos[lane];
     picked = { repo: r ? r.repo : "", number: r && plane >= 0 ? r.prs[plane].number : 0 };
-    window.history.replaceState(null, "", "#flux" + (r ? "/" + r.repo + (picked.number ? "/" + picked.number : "") : ""));
+    window.history.replaceState(null, "", "#flux" + (r ? "/" + r.repo.split("/").map(encodeURIComponent).join("/") + (picked.number ? "/" + picked.number : "") : ""));
     card();
   }
 
