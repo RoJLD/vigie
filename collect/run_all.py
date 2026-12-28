@@ -10,7 +10,9 @@ release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads towe
 machine_state.py, publications.py (some minutes: one call per version), runner_load.py and security_posture.py (it reads coverage.json; about
 three minutes for the two: --fast skips the three and the app keeps their last reading), then the standalone page again so that it shows the readings of one pass.
 --auto is what a schedule runs (schedule.py): the pull requests, the sessions and the rest each time; the CI
-coverage, the CI load and the security posture only once one of them is older than SLOW_HOURS.
+coverage, the CI load and the security posture only once one of them is older than SLOW_HOURS. The publications ride with
+those three and their own file starts no slow pass: missing, it comes with the next one, and a publications.py that keeps
+failing never makes the three be read every hour.
 A script that fails is said and the others still run: the app shows what there is.
 
 One pass at a time: a pass that finds another one running leaves at once (exit 3), however long that one takes. Each pass writes collect.json

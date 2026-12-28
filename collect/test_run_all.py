@@ -32,6 +32,7 @@ class Steps(unittest.TestCase):
                 (Path(d) / name).write_text("{}", encoding="utf-8")
             hourly = self.names("auto", d)                                      # fresh: the light pass
             self.assertEqual(hourly[0], "tower.py")
+            # publications.json is missing here: alone, it starts no slow pass
             self.assertTrue({"coverage.py", "publications.py", "runner_load.py", "security_posture.py"}.isdisjoint(hourly))
             self.assertIn("publications.py", self.names("full", d))
             self.assertIn("inventory_state.py", hourly)

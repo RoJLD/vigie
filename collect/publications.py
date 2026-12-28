@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -34,7 +35,8 @@ from release_train import NOW, age_days, signature_of
 SCHEMA = "vigie.publications/v1"
 
 DEFAULTS = {
-    "tag_pattern": r"^v?\d+\.\d+",      # what counts as a version tag
+    # what counts as a version tag: v1.2.0, 1.2.0, and a product's own, as kit-v1.2.0
+    "tag_pattern": r"^(?:[a-z][a-z0-9_.]*-)?v?\d+\.\d+",
     "tags": 5,                          # the last version tags read per repository
     "checks": 3,                        # of those, how many have the checks of their commit read
     "active_days": 30,                  # deployments are asked only of a repository pushed within this
@@ -45,6 +47,7 @@ DEFAULTS = {
 }
 
 NOT_YET = "pas encore lu par ce collecteur : seul GitHub l'est"
+OFF = "source éteinte : aucun jeton dans la variable que la configuration nomme"
 
 
 # ---------------------------------------------------------------- rules (no network: test_publications.py)
@@ -57,70 +60,97 @@ def visibility_of(value: str | None, private: bool | None = None) -> str | None:
     return None if private is None else ("private" if private else "public")
 
 
-def version_tags(tags: list[dict], pattern: str, most: int) -> list[dict]:
+def because(what: str, err: str = "") -> str:
+    return what + (f" ({err})" if err else "")
+
+
+def family(tag: str) -> str:
+    """What a tag name says before its number: '' for v1.2.0 and 1.2.0, 'kit-' for kit-v1.2.0."""
+    m = re.match(r"^(.*?)v?\d", tag)
+    return m.group(1) if m else tag
+
+
+def enough_tags(tags: list[dict], pattern: str, most: int) -> bool:
+    """Whether the tags read so far hold the last `most` version tags and the one before the oldest of them."""
+    return sum(1 for t in tags if re.search(pattern, t["name"])) > most
+
+
+def version_tags(tags: list[dict], pattern: str, most: int, whole: bool = True) -> list[dict]:
     """The last `most` version tags, newest first, each with the one before it. `tags` come newest first, each
-    {name, date, commit, annotated, ...}; the tag before the oldest one kept is read from the rest of the list."""
+    {name, date, commit, annotated, ...}; the tag before the oldest one kept is read from the rest of the list.
+    `whole` is False when older tags exist that were not read: a tag with none before it in the list then says
+    `previous_unread`, never « the first version »."""
     named = [t for t in tags if re.search(pattern, t["name"])]
     out = []
     for i, t in enumerate(named[:most]):
-        before = named[i + 1] if i + 1 < len(named) else None
-        out.append({**t, "previous": {"tag": before["name"], "commit": before["commit"]} if before else None})
+        # the one before it in its own family: « kit-v1.2.0 » follows a « kit-v… », not another product's tag
+        before = next((b for b in named[i + 1:] if family(b["name"]) == family(t["name"])), None)
+        if before or whole:
+            out.append({**t, "previous": {"tag": before["name"], "commit": before["commit"]} if before else None})
+        else:
+            out.append({**t, "previous_unread": "des tags plus anciens n'ont pas été lus"})
     return out
 
 
-def release_of(tag: str, releases: list[dict] | None) -> tuple[dict | None, str]:
+def release_of(tag: str, releases: list[dict] | None, whole: bool = True, err: str = "") -> tuple[dict | None, str]:
     """(the release of this tag or None, why it was not read). `releases` is the code host's list, None when it
-    did not answer."""
+    did not answer; `whole` is False when the list was cut before its end."""
     if releases is None:
-        return None, "l'hébergeur n'a pas donné ses releases"
+        return None, because("l'hébergeur n'a pas donné ses releases", err)
     r = next((x for x in releases if x.get("tag_name") == tag), None)
     if r is None:
-        return None, ""
+        return None, "" if whole else "release non trouvée dans la partie lue de la liste des releases"
     return {"draft": bool(r.get("draft")), "prerelease": bool(r.get("prerelease")),
             "published_at": r.get("published_at") or None, "url": r.get("html_url") or "",
             "assets": [{"name": a.get("name", ""), "size": a.get("size"),
                         **({"digest": a["digest"]} if a.get("digest") else {})} for a in r.get("assets") or []]}, ""
 
 
-def checks_of(runs: dict | None, statuses: dict | None) -> tuple[list[dict] | None, str]:
-    """The checks of one commit: check runs and commit statuses in one list, the last of each name. A check still
-    running has no conclusion yet (None)."""
+def checks_of(runs: dict | None, statuses: dict | None, err: str = "") -> tuple[list[dict] | None, str]:
+    """The checks of one commit: check runs and commit statuses in one list. Of two check runs of one name and one
+    app, the last; a status and a check of one name are two rows, as are two apps' checks. A check still running
+    has no conclusion yet (None). A list the code host cut is not given as if it were whole."""
     if runs is None or statuses is None:
-        return None, "l'hébergeur n'a pas donné les vérifications de ce commit"
-    last: dict[str, dict] = {}
+        return None, because("l'hébergeur n'a pas donné les vérifications de ce commit", err)
+    if (runs.get("total_count") or 0) > len(runs.get("check_runs") or []) \
+            or (statuses.get("total_count") or 0) > len(statuses.get("statuses") or []):
+        return None, "plus de vérifications que l'hébergeur n'en donne en une page : liste non lue en entier"
+    last: dict[tuple, dict] = {}
     for c in runs.get("check_runs") or []:
-        row = {"name": c.get("name", ""), "kind": "check", "conclusion": c.get("conclusion"),
-               "completed_at": c.get("completed_at")}
-        if row["name"] not in last or (row["completed_at"] or "9") >= (last[row["name"]]["completed_at"] or "9"):
-            last[row["name"]] = row
+        app = (c.get("app") or {}).get("slug") or ""
+        row = {"name": c.get("name", ""), "kind": "check", **({"app": app} if app else {}),
+               "conclusion": c.get("conclusion"), "completed_at": c.get("completed_at")}
+        key = ("check", app, row["name"])
+        if key not in last or (row["completed_at"] or "9") >= (last[key]["completed_at"] or "9"):
+            last[key] = row
     for s in statuses.get("statuses") or []:      # the combined status gives the last of each context already
         state = s.get("state")
-        last.setdefault(s.get("context", ""), {
+        last[("status", "", s.get("context", ""))] = {
             "name": s.get("context", ""), "kind": "status", "conclusion": None if state == "pending" else state,
-            "completed_at": None if state == "pending" else s.get("updated_at")})
-    return sorted(last.values(), key=lambda r: r["name"].lower()), ""
+            "completed_at": None if state == "pending" else s.get("updated_at")}
+    return sorted(last.values(), key=lambda r: (r["name"].lower(), r["kind"], r.get("app", ""))), ""
 
 
-def pull_of(pulls: list[dict] | None, commit: str) -> tuple[dict | None, str]:
+def pull_of(pulls: list[dict] | None, commit: str, err: str = "") -> tuple[dict | None, str]:
     """The pull request whose merge IS the tagged commit, or None when the code host knows none: the trace that a
-    version's pull request was merged before its tag. A pull request that merely holds the commit does not count."""
+    version's pull request was merged before its tag. A pull request that merely holds the commit does not count,
+    so a tag on a commit pushed after the merge has none."""
     if pulls is None:
-        return None, "l'hébergeur n'a pas donné les PR de ce commit"
+        return None, because("l'hébergeur n'a pas donné les PR de ce commit", err)
     p = next((x for x in pulls if x.get("merged_at") and x.get("merge_commit_sha") == commit), None)
     return ({"number": p.get("number"), "merged_at": p["merged_at"], "base": (p.get("base") or {}).get("ref", "")}
             if p else None), ""
 
 
-def deployments_of(rows: list[dict] | None, state_of) -> tuple[list[dict] | None, str]:
-    """`state_of(deployment)` -> its last state, or None when the code host did not say."""
+def deployments_of(rows: list[dict] | None, state_of, err: str = "") -> tuple[list[dict] | None, str]:
+    """`state_of(deployment)` -> (its last state, or None when no state was ever posted; why it was not read)."""
     if rows is None:
-        return None, "l'hébergeur n'a pas donné ses déploiements"
+        return None, because("l'hébergeur n'a pas donné ses déploiements", err)
     out = []
     for d in rows:
         row = {"environment": d.get("environment", ""), "ref": d.get("ref", ""), "commit": d.get("sha", ""),
                "at": d.get("created_at")}
-        state = state_of(d)
-        out.append({**row, "state": state} if state else {**row, "state_unread": "état non donné par l'hébergeur"})
+        out.append(with_unread(row, "state", *state_of(d)))
     return out, ""
 
 
@@ -151,17 +181,28 @@ def with_unread(row: dict, field: str, value, why: str) -> dict:
 
 # ---------------------------------------------------------------- github
 
+TAGS = """refs(refPrefix: "refs/tags/", first: 100, after: $tags, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) {
+        pageInfo { hasNextPage endCursor }
+        nodes { name target { __typename oid ... on Commit { committedDate }
+          ... on Tag { tagger { date } target { __typename oid ... on Commit { committedDate } } } } } }"""
+
 GH_QUERY = """
-query($owner: String!, $after: String) {
+query($owner: String!, $after: String, $tags: String) {
   repositoryOwner(login: $owner) { repositories(first: 50, after: $after, ownerAffiliations: OWNER) {
     pageInfo { hasNextPage endCursor }
     nodes { nameWithOwner url visibility isArchived isFork parent { nameWithOwner } pushedAt
       defaultBranchRef { name }
-      refs(refPrefix: "refs/tags/", first: 40, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) { nodes {
-        name target { __typename oid ... on Tag { tagger { date } target { oid ... on Commit { committedDate } } }
-                      ... on Commit { committedDate } } } } }
+      %s }
   } }
-}"""
+}""" % TAGS
+
+GH_MORE_TAGS = """
+query($owner: String!, $name: String!, $tags: String) {
+  repository(owner: $owner, name: $name) { %s }
+}""" % TAGS
+
+TAG_PAGES = 10          # 100 tags each: beyond, the older tags of a repository are said unread
+RELEASE_PAGES = 5       # 100 releases each
 
 
 def gh(args: list[str], host: str = "") -> tuple[object | None, str]:
@@ -176,18 +217,76 @@ def gh(args: list[str], host: str = "") -> tuple[object | None, str]:
         return None, "réponse illisible"
 
 
-def tags_of(node: dict) -> list[dict]:
+def tags_of(nodes: list[dict]) -> list[dict]:
+    """The tags that point at a commit, straight or through one tag object. A tag on a tag, a tree or a file names
+    no version of the code and is left out."""
     out = []
-    for t in node["refs"]["nodes"]:
+    for t in nodes:
         tg = t["target"]
         annotated = tg["__typename"] == "Tag"
-        inner = tg.get("target") or {}
-        date = ((tg.get("tagger") or {}).get("date") or inner.get("committedDate")) if annotated \
-            else tg.get("committedDate")
-        commit = inner.get("oid") if annotated else tg["oid"]
-        if date and commit:
-            out.append({"name": t["name"], "date": date, "commit": commit, "annotated": annotated, "oid": tg["oid"]})
+        inner = (tg.get("target") or {}) if annotated else tg
+        if inner.get("__typename") != "Commit":
+            continue
+        date = (tg.get("tagger") or {}).get("date") if annotated else None
+        if date or inner.get("committedDate"):
+            out.append({"name": t["name"], "date": date or inner["committedDate"], "commit": inner["oid"],
+                        "annotated": annotated, "oid": tg["oid"]})
     return out
+
+
+def all_tags(n: dict, pub: dict, host: str) -> tuple[list[dict], bool]:
+    """(the tags read, newest first; whether nothing older was left unread). Older pages are asked only while the
+    version tags wanted are not all there."""
+    refs, tags = n["refs"], tags_of(n["refs"]["nodes"])
+    owner, _, name = n["nameWithOwner"].partition("/")
+    for _ in range(TAG_PAGES - 1):
+        if not refs["pageInfo"]["hasNextPage"] or enough_tags(tags, pub["tag_pattern"], pub["tags"]):
+            break
+        got, _err = gh(["graphql", "-f", "query=" + GH_MORE_TAGS, "-f", "owner=" + owner, "-f", "name=" + name,
+                        "-f", "tags=" + refs["pageInfo"]["endCursor"]], host)
+        refs = (((got or {}).get("data") or {}).get("repository") or {}).get("refs")
+        if not refs:
+            return tags, False
+        tags += tags_of(refs["nodes"])
+    return tags, not refs["pageInfo"]["hasNextPage"]
+
+
+def releases_for(name: str, wanted: set[str], host: str) -> tuple[list[dict] | None, bool, str]:
+    """(the releases read, whether the list was read to its end, what gh said). Pages are asked until every
+    wanted tag has its release or the list ends."""
+    found: list[dict] = []
+    for page in range(1, RELEASE_PAGES + 1):
+        got, err = gh([f"repos/{name}/releases?per_page=100&page={page}"], host)
+        if got is None:
+            return (found, False, err) if found else (None, False, err)
+        found += got
+        if len(got) < 100:
+            return found, True, ""
+        if wanted <= {r.get("tag_name") for r in found}:
+            break
+    return found, False, ""
+
+
+def github_version(name: str, t: dict, with_checks: bool, releases, whole: bool, err: str, pub: dict, host: str) -> dict:
+    v = {k: t[k] for k in ("commit", "date", "annotated", "previous", "previous_unread") if k in t}
+    v = {"tag": t["name"], **v}
+    if t["annotated"]:
+        got, why = gh([f"repos/{name}/git/tags/{t['oid']}"], host)
+        with_unread(v, "signature", signature_of((got or {}).get("verification"), True),
+                    because("l'hébergeur n'a pas donné l'objet du tag", why) if got is None else "")
+    else:
+        v["signature"] = signature_of(None, False)
+    with_unread(v, "release", *release_of(t["name"], releases, whole, err))
+    at = f"repos/{name}/commits/{t['commit']}"
+    pulls, why = gh([at + "/pulls?per_page=100"], host)
+    with_unread(v, "pull", *pull_of(pulls, t["commit"], why))
+    if with_checks:
+        runs, why1 = gh([at + "/check-runs?per_page=100"], host)
+        statuses, why2 = gh([at + "/status?per_page=100"], host)
+        with_unread(v, "checks", *checks_of(runs, statuses, why1 or why2))
+    else:
+        v["checks_unread"] = f"seuls les {pub['checks']} derniers tags ont leurs vérifications lues"
+    return v
 
 
 def github_repo(n: dict, pub: dict, host: str, packages: dict | None, packages_why: str) -> dict:
@@ -196,46 +295,39 @@ def github_repo(n: dict, pub: dict, host: str, packages: dict | None, packages_w
            "visibility": visibility_of(n.get("visibility")), "archived": n["isArchived"], "fork": n["isFork"],
            "parent": (n.get("parent") or {}).get("nameWithOwner"),
            "default": (n.get("defaultBranchRef") or {}).get("name")}
-    kept = version_tags(tags_of(n), pub["tag_pattern"], pub["tags"])
-    releases = gh([f"repos/{name}/releases?per_page=100"], host)[0] if kept else []
-    versions = []
-    for i, t in enumerate(kept):
-        v = {"tag": t["name"], "commit": t["commit"], "date": t["date"], "annotated": t["annotated"],
-             "previous": t["previous"]}
-        verification = (gh([f"repos/{name}/git/tags/{t['oid']}"], host)[0] or {}).get("verification") \
-            if t["annotated"] else None
-        v["signature"] = signature_of(verification, t["annotated"])
-        with_unread(v, "release", *release_of(t["name"], releases))
-        at = f"repos/{name}/commits/{t['commit']}"
-        with_unread(v, "pull", *pull_of(gh([at + "/pulls?per_page=20"], host)[0], t["commit"]))
-        if i < pub["checks"]:
-            with_unread(v, "checks", *checks_of(gh([at + "/check-runs?per_page=100"], host)[0],
-                                                gh([at + "/status?per_page=100"], host)[0]))
-        else:
-            v["checks_unread"] = f"seuls les {pub['checks']} derniers tags ont leurs vérifications lues"
-        versions.append(v)
-    row["versions"] = versions
+    tags, whole_tags = all_tags(n, pub, host)
+    kept = version_tags(tags, pub["tag_pattern"], pub["tags"], whole_tags)
+    releases, whole, err = releases_for(name, {t["name"] for t in kept}, host) if kept else ([], True, "")
+    row["versions"] = [github_version(name, t, i < pub["checks"], releases, whole, err, pub, host)
+                       for i, t in enumerate(kept)]
+    if not whole_tags and len(kept) < pub["tags"]:
+        row["older_versions_unread"] = "des tags plus anciens n'ont pas été lus : d'autres versions peuvent exister"
     with_unread(row, "packages", (packages or {}).get(name.lower(), []), packages_why)
     if n["isArchived"] or age_days(n["pushedAt"]) > pub["active_days"]:
         row["deployments_unread"] = f"dépôt archivé ou sans poussée depuis {pub['active_days']} jours : non demandé"
     else:
         def state_of(d: dict):
-            got = gh([f"repos/{name}/deployments/{d['id']}/statuses?per_page=1"], host)[0]
-            return got[0].get("state") if got else None
-        with_unread(row, "deployments",
-                    *deployments_of(gh([f"repos/{name}/deployments?per_page={pub['deployments']}"], host)[0], state_of))
+            got, why = gh([f"repos/{name}/deployments/{d['id']}/statuses?per_page=1"], host)
+            if got is None:
+                return None, because("l'hébergeur n'a pas donné l'état", why)
+            return (got[0].get("state") if got else None), ""      # no status posted yet: no state, and that is read
+        rows, why = gh([f"repos/{name}/deployments?per_page={pub['deployments']}"], host)
+        with_unread(row, "deployments", *deployments_of(rows, state_of, why))
     return row
 
 
 def github_packages(owner: str, pub: dict, host: str) -> tuple[dict | None, str]:
-    """The packages of one owner by repository, or why they were not read. The gh sign-in needs `read:packages`."""
+    """The packages of one owner by repository, or why they were not read. The gh sign-in needs `read:packages`.
+    Asked of the user's route: an organisation's packages are said unread by the code host's own refusal."""
     found = []
     for kind in pub["package_types"]:
         got, err = gh([f"users/{owner}/packages?package_type={kind}&per_page=100"], host)
         if got is None:
             if "read:packages" in err:
                 return None, "la connexion gh n'a pas le droit read:packages (gh auth refresh -s read:packages)"
-            return None, f"paquets non donnés par l'hébergeur ({err})"
+            return None, because("paquets non donnés par l'hébergeur", err)
+        if len(got) == 100:
+            return None, f"plus de 100 paquets « {kind} » : liste non lue en entier"
         for p in got:
             path = f"users/{owner}/packages/{kind}/{urllib.parse.quote(p['name'], safe='')}/versions?per_page=5"
             p["versions"] = gh([path], host)[0]
@@ -244,6 +336,7 @@ def github_packages(owner: str, pub: dict, host: str) -> tuple[dict | None, str]
 
 
 def github(src: dict, pub: dict) -> tuple[list[dict], str]:
+    """(the repositories read, why the source was not read whole). What was read before a failure is kept."""
     host, rows = src.get("host", ""), []
     for owner in src["owners"]:
         nodes, after = [], None
@@ -251,8 +344,11 @@ def github(src: dict, pub: dict) -> tuple[list[dict], str]:
             got, err = gh(["graphql", "-f", "query=" + GH_QUERY, "-f", "owner=" + owner]
                           + (["-f", "after=" + after] if after else []), host)
             if got is None:
-                return [], "gh n'a pas répondu (gh auth status ?) : " + err
-            page = got["data"]["repositoryOwner"]["repositories"]
+                return rows, "gh n'a pas répondu (gh auth status ?) : " + err
+            found = (got.get("data") or {}).get("repositoryOwner")
+            if not found:
+                return rows, f"propriétaire inconnu de l'hébergeur : {owner}"
+            page = found["repositories"]
             nodes += [n for n in page["nodes"] if n]
             if not page["pageInfo"]["hasNextPage"]:
                 break
@@ -283,16 +379,28 @@ def main() -> int:
     for src in cfg["sources"]:
         if src["type"] == "git":
             continue                     # a checkout has no release, package or deployment of its own
-        got, err = github(src, pub) if src["type"] == "github" else ([], NOT_YET)
+        row = {"name": src["name"], "type": src["type"], "count": 0, "error": ""}
+        if src["type"] == "github":
+            got, row["error"] = github(src, pub)
+        elif not os.environ.get(src.get("token_env") or ""):
+            got, row["off"] = [], OFF          # optional and not set up: said, and no error to show
+        else:
+            got, row["error"] = [], NOT_YET
         for r in got:
             r["source"] = src["name"]
         repos += got
-        sources.append({"name": src["name"], "type": src["type"], "count": len(got), "error": err})
+        sources.append({**row, "count": len(got)})
     repos.sort(key=lambda r: (r["codehost"], r["repo"].lower()))
     doc = {"schema": SCHEMA, "at": NOW.isoformat(timespec="minutes"),
            "settings": {k: pub[k] for k in ("tag_pattern", "tags", "checks", "active_days", "deployments")},
            "sources": sources, "repos": repos}
     out.mkdir(parents=True, exist_ok=True)
+    cut = [s for s in sources if s["type"] == "github" and s["error"]]
+    if cut and (out / "publications.json").exists():
+        # a source that answered half must not replace a whole reading by a poorer one
+        for s in cut:
+            print(f"source {s['name']} ({s['type']}): {s['error']} -- la lecture précédente reste")
+        return 1
     (out / "publications.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     versions = [v for r in repos for v in r["versions"]]
     print(f"{len(repos):4}  dépôts, {sum(bool(r['versions']) for r in repos)} avec un tag de version")
@@ -302,8 +410,9 @@ def main() -> int:
         if n:
             print(f"{n:4}  dépôts dont « {field} » n'est pas lu")
     for s in sources:
-        print(f"source {s['name']} ({s['type']}): {s['count']}" + (f" -- {s['error']}" if s["error"] else ""))
-    return 0
+        note = s["error"] or s.get("off", "")
+        print(f"source {s['name']} ({s['type']}): {s['count']}" + (f" -- {note}" if note else ""))
+    return 1 if cut else 0
 
 
 if __name__ == "__main__":
