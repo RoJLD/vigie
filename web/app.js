@@ -379,6 +379,21 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
         (cap ? `<i style="left:${Math.round(100 * cap / rmax)}%" title="plafond : ${esc(cap)} sessions"></i>` : '') + `</span>` +
         `<span class="num">${esc(r.n)}</span><span class="meta" title="${esc(r.sessions.join('\n'))}">${esc(r.n)} session${r.n > 1 ? 's' : ''}, ${esc(r.prs)} PR${r.over ? ' : au-dessus du plafond de ' + esc(cap) : ''}</span></div>`).join('')
         : '<p class="meta">Aucune session vivante n’a de PR ouverte.</p>';
+      // The lots (open pull requests) of each repository against the ceiling its owner wrote: whole, then per zone of files.
+      const L = X.lots || {state: 'unset', repos: []};
+      const lotRow = (repo, x, first) => { const m = Math.max(x.cap || 0, x.lots, 1);
+        return `<div class="pile"><span class="repo" title="${esc(repo)}">${first ? esc(short(repo)) : ''}</span><span class="track"><b style="width:${Math.round(100 * x.lots / m)}%;background:var(${x.over ? '--c-conflict' : '--accent'})"></b>` +
+          (x.cap != null ? `<i style="left:${Math.round(100 * x.cap / m)}%" title="plafond : ${esc(x.cap)}"></i>` : '') + `</span><span class="num">${esc(x.lots)}</span>` +
+          `<span class="meta">${esc(x.name ? 'zone « ' + x.name + ' »' : 'tout le dépôt')} : ${esc(x.lots)} lot${x.lots > 1 ? 's' : ''}` +
+          (x.cap == null ? ', pas de plafond' : `, plafond ${esc(x.cap)}` + (x.over ? ` : ${esc(x.over)} de trop` : '')) + `</span></div>`; };
+      document.getElementById('seslots').innerHTML = L.state === 'unset' ? '' :
+        '<h3 class="sub">Lots ouverts par dépôt, face à leur plafond</h3>' + (L.state === 'unread'
+          ? '<p class="meta">Les lots n’ont pas pu être lus : la commande réglée n’a pas répondu.</p>'
+          : (L.repos.length ? L.repos.map(r => r.read
+              ? (r.rows.length ? r.rows.map((x, i) => lotRow(r.repo, x, i === 0)).join('') : '')
+              : `<div class="pile"><span class="repo">${esc(short(r.repo))}</span><span class="track"></span><span class="num">?</span><span class="meta">non lu : on ne sait pas s’il est sous son plafond</span></div>`).join('')
+            + '<p class="meta" style="margin:8px 0 0">Un lot est une PR ouverte, brouillon compris. Les plafonds ne sont pas tenus ici : ils viennent de la commande réglée.</p>'
+            : '<p class="meta">Aucun dépôt n’a de plafond écrit.</p>'));
       document.getElementById('sesshared').innerHTML = (X.shared || []).length ? '<h3 class="sub">Tenu par plusieurs sessions à la fois</h3>' + X.shared.map(h =>
         `<div class="oline" style="border-left-color:var(--c-conflict)"><b>${esc(h.what)}</b> <span class="meta">${esc(h.kind === 'pr' ? 'PR' : 'item')}</span><br><span class="meta">${h.sessions.map(esc).join(' · ')}</span></div>`).join('') : '';
     }

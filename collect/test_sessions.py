@@ -1,6 +1,7 @@
 """The rules of sessions.py, on invented sessions: no engine is asked."""
 
 import datetime as dt
+import sys
 import unittest
 
 import sessions
@@ -84,6 +85,52 @@ class Queue(unittest.TestCase):
                                {"project": "q", "days": 28, "guard_refusals": 9, "entries": []},
                                {"project": "r", "guard_refusals": 0, "entries": []}])
         self.assertEqual(q["refusals"], {"total": 13, "days": 28, "by": [{"project": "q", "n": 9}, {"project": "p", "n": 4}]})
+
+
+class Lots(unittest.TestCase):
+    ANSWER = [{"repo": "o/calm", "read": True, "whole": {"name": "whole", "cap": 3, "lots": 2, "pulls": [1, 2], "over": 0},
+               "zones": []},
+              {"repo": "o/busy", "read": True, "whole": {"name": "whole", "cap": None, "lots": 9, "pulls": [], "over": 0},
+               "zones": [{"name": "entry", "cap": 1, "lots": 4, "pulls": [5, 6, 7, 8], "over": 3}]},
+              {"repo": "o/dark", "read": False, "whole": {"cap": 2, "lots": 0, "pulls": []}, "zones": []}]
+
+    def test_over_is_counted_here_from_the_lots_and_the_ceiling(self):
+        doc = sessions.lots_of([{"repo": "o/a", "read": True, "whole": {"cap": 2, "lots": 5, "over": 0}, "zones": []}])
+        self.assertEqual((doc["repos"][0]["rows"][0]["over"], doc["repos"][0]["over"]), (3, 3))
+
+    def test_a_repository_without_a_ceiling_is_never_over_and_the_most_over_comes_first(self):
+        doc = sessions.lots_of(self.ANSWER)
+        self.assertEqual([r["repo"] for r in doc["repos"]], ["o/busy", "o/dark", "o/calm"])
+        busy = doc["repos"][0]
+        self.assertEqual([(x["name"], x["cap"], x["lots"], x["over"]) for x in busy["rows"]],
+                         [("", None, 9, 0), ("entry", 1, 4, 3)])
+
+    def test_a_repository_that_was_not_read_is_unknown_never_under(self):
+        dark = [r for r in sessions.lots_of(self.ANSWER)["repos"] if r["repo"] == "o/dark"][0]
+        self.assertEqual((dark["read"], dark["rows"], dark["over"]), (False, [], 0))
+
+    def test_no_command_is_unset_and_a_bad_answer_is_unread_and_said(self):
+        self.assertEqual(sessions.lots_of(sessions.NOT_ASKED)["state"], "unset")
+        for bad in (None, {"repo": "o/a"}, "text"):
+            self.assertEqual(sessions.lots_of(bad)["state"], "unread", bad)
+        self.assertEqual(sessions.reading([], [], ST, NOW)["lots"]["state"], "unset")
+        doc = sessions.reading([], [], ST, NOW, raw_lots=None)
+        self.assertEqual((doc["lots"]["state"], len(doc["errors"])), ("unread", 1))
+
+    def test_what_is_not_a_count_is_dropped(self):
+        doc = sessions.lots_of([{"repo": "o/a", "read": True, "whole": {"cap": "3", "lots": 2, "pulls": ["x", 4, True]},
+                                 "zones": [{"name": "z", "cap": 1, "lots": -1}, "noise", {"name": "y", "lots": True}]},
+                                {"repo": 7, "read": True}, "noise"])
+        self.assertEqual(doc["repos"], [{"repo": "o/a", "read": True, "over": 0,
+                                         "rows": [{"name": "", "cap": None, "lots": 2, "over": 0, "pulls": [4]}]}])
+
+    def test_the_command_is_a_list_of_words_or_nothing_is_run(self):
+        self.assertIs(sessions.ask_lots(None, 5), sessions.NOT_ASKED)
+        for bad in ("python x.py", {"cmd": "python x.py"}, {"cmd": []}, {"cmd": ["python", 3]}):
+            self.assertIsNone(sessions.ask_lots(bad, 5), bad)
+        self.assertEqual(sessions.ask_lots({"cmd": [sys.executable, "-c", "print('[1]')"]}, 30), [1])
+        self.assertIsNone(sessions.ask_lots({"cmd": [sys.executable, "-c", "print('not json')"]}, 30))
+        self.assertIsNone(sessions.ask_lots({"cmd": [sys.executable, "-c", "raise SystemExit(3)"]}, 30))
 
 
 class Reading(unittest.TestCase):

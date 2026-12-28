@@ -7,6 +7,9 @@ the pull requests it opened. Per repository: how many live sessions have a pull 
 ceiling (which ones are still open comes from tower.json in --out, when tower.py has run; without it all count).
 Then what two sessions hold at once, and two counts of the engine's: the entries it holds for the owner, the refusals of
 its guards. What those entries are is the Console's to list: no title of one is kept here.
+And the lots: how many open pull requests each repository carries, whole and per zone of files, against the ceiling
+its owner wrote. Vigie holds no ceiling and counts no lot: a command of the settings answers both (`sessions.lots`),
+and a repository it could not read is unknown, never under its ceiling.
 No model, no write anywhere but --out (sessions.json).
 
 Source: the engine's own read commands (`brain sessions --json`, `brain queue --all --json`), run from the folder the
@@ -33,6 +36,10 @@ DEFAULTS = {
     "live_minutes": 180,          # a session quiet for longer is no longer counted as working
     "per_repo": 0,                # a ceiling of live sessions per repository, when its owner sets one; 0: none, so
                                   # nothing is called a pile-up on a number nobody chose
+    # the command that says the lots and their ceilings, as JSON on its output, and the folder to run it from; None:
+    # not asked. A list of words, run as it is, with no shell:
+    # {"cmd": ["python", "scripts/lot_caps.py", "--json"], "cwd": "/path/to/where/the/ceilings/are"}
+    "lots": None,
     "timeout": 300,
 }
 
@@ -116,7 +123,49 @@ def queue_of(projects: list[dict]) -> dict:
                          "by": sorted(refused, key=lambda r: -r["n"])[:6]}}
 
 
-def reading(raw_sessions, raw_queue, st: dict, now: dt.datetime = NOW, open_prs=None) -> dict:
+NOT_ASKED = object()
+
+
+def whole_number(v):
+    """A count or a ceiling as the command gave it: a whole number, zero or more; anything else is None."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def lot_row(raw, name: str):
+    """One line of lots: the whole repository, or a zone of its files. `cap` None: no ceiling was written, so
+    nothing is over. A line without a count is dropped: it says nothing."""
+    if not isinstance(raw, dict) or whole_number(raw.get("lots")) is None:
+        return None
+    lots, cap = raw["lots"], whole_number(raw.get("cap"))
+    pulls = [n for n in raw.get("pulls") or [] if whole_number(n) is not None][:200] if isinstance(raw.get("pulls"), list) else []
+    return {"name": name, "cap": cap, "lots": lots, "over": max(0, lots - cap) if cap is not None else 0, "pulls": pulls}
+
+
+def lots_of(raw) -> dict:
+    """What the lots command answered, cut down to what the screen draws. `state`: `unset` (no command in the
+    settings), `unread` (it failed, or its answer is not the list expected), `read`.
+    A repository the command could not read is kept, with `read` false and no line: unknown, never under."""
+    if raw is NOT_ASKED:
+        return {"state": "unset", "repos": []}
+    if not isinstance(raw, list):
+        return {"state": "unread", "repos": []}
+    repos = []
+    for r in raw:
+        if not isinstance(r, dict) or not isinstance(r.get("repo"), str) or not r["repo"]:
+            continue
+        if r.get("read") is not True:
+            repos.append({"repo": r["repo"][:120], "read": False, "rows": [], "over": 0})
+            continue
+        rows = [lot_row(r.get("whole"), "")]
+        rows += [lot_row(z, str(z.get("name") or "?")[:80]) for z in r.get("zones") or [] if isinstance(z, dict)]
+        rows = [x for x in rows if x]
+        repos.append({"repo": r["repo"][:120], "read": True, "rows": rows, "over": sum(x["over"] for x in rows)})
+    # the repositories over their ceiling first, then the unknown ones, then by name
+    repos.sort(key=lambda r: (-r["over"], r["read"], r["repo"].lower()))
+    return {"state": "read", "repos": repos}
+
+
+def reading(raw_sessions, raw_queue, st: dict, now: dt.datetime = NOW, open_prs=None, raw_lots=NOT_ASKED) -> dict:
     """The whole reading from what the engine answered; None for an answer that did not come."""
     doc: dict = {"at": now.isoformat(timespec="minutes"), "states": STATES,
                  "settings": {k: st[k] for k in ("hours", "live_minutes", "per_repo")}, "errors": [],
@@ -136,6 +185,9 @@ def reading(raw_sessions, raw_queue, st: dict, now: dt.datetime = NOW, open_prs=
         doc["queue"] = None
     else:
         doc["queue"] = queue_of([p for p in raw_queue if isinstance(p, dict)])
+    doc["lots"] = lots_of(raw_lots)
+    if doc["lots"]["state"] == "unread":
+        doc["errors"].append("lots non lus : la commande réglée (sessions.lots) n'a pas répondu")
     return doc
 
 
@@ -160,6 +212,23 @@ def ask(brain: dict, args: list[str], timeout: int):
         return None
 
 
+def ask_lots(lots, timeout: int):
+    """The lots command's answer; NOT_ASKED without one in the settings, None when it is not a list of words, when
+    it fails or when it prints something else than JSON."""
+    if not lots:
+        return NOT_ASKED
+    cmd = lots.get("cmd") if isinstance(lots, dict) else None
+    if not isinstance(cmd, list) or not cmd or not all(isinstance(w, str) and w for w in cmd):
+        return None
+    code, out = run(cmd, lots.get("cwd"), timeout)
+    if code:
+        return None
+    try:
+        return json.loads(out)
+    except ValueError:
+        return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     here = Path(__file__).parent
@@ -170,12 +239,13 @@ def main() -> int:
     st = {**DEFAULTS, **cfg.get("sessions", {})}
     brain = st["brain"] or (cfg.get("ops") or {}).get("brain")
     open_prs = open_pull_requests(Path(args.out))
+    raw_lots = ask_lots(st["lots"], st["timeout"])
     if not brain:
-        doc = reading(None, None, st)
-        doc["errors"] = ["le moteur n'a pas été interrogé : réglez la clé sessions.brain (ou ops.brain)"]
+        doc = reading(None, None, st, raw_lots=raw_lots)
+        doc["errors"] = ["le moteur n'a pas été interrogé : réglez la clé sessions.brain (ou ops.brain)"] + doc["errors"][2:]
     else:
         doc = reading(ask(brain, ["sessions", "--hours", str(st["hours"]), "--no-briefs", "--json"], st["timeout"]),
-                      ask(brain, ["queue", "--all", "--json"], st["timeout"]), st, open_prs=open_prs)
+                      ask(brain, ["queue", "--all", "--json"], st["timeout"]), st, open_prs=open_prs, raw_lots=raw_lots)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "sessions.json").write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
