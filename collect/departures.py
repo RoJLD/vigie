@@ -52,7 +52,7 @@ CALL_SECONDS = 60           # one call that lasts longer is given up: that repos
 SHARE = 1000                # points an hour the board may take when it is read again and again: a fifth of GitHub's 5,000
 
 OPEN = """totalCount pageInfo{hasNextPage endCursor}
-   nodes{number title isDraft mergeable createdAt additions deletions changedFiles
+   nodes{number title isDraft mergeable createdAt headRefOid additions deletions changedFiles
     files(first:50){nodes{path additions deletions}}
     commits(last:1){nodes{commit{statusCheckRollup{contexts(first:50){totalCount nodes{__typename
      ... on CheckRun{name status conclusion} ... on StatusContext{context state description}}}}}}}}"""
@@ -141,7 +141,7 @@ def planes_of(repo: dict, meets: dict, name: str, opts: dict, silent: bool) -> l
         tests = pr_tests.tests_of(rollup, opts, jobs=not silent)
         steps = pr_tests.steps_of(rollup, tests["state"], name, opts)
         lacks = pr_tests.missing(state, tests["state"], steps)
-        out.append({"number": p["number"], "title": p["title"], "opened_at": p["createdAt"], "state": state,
+        out.append({"number": p["number"], "title": p["title"], "opened_at": p["createdAt"], "head": p.get("headRefOid"), "state": state,
                     "meets": with_[:8], "tests": tests, "steps": steps, "missing": lacks,
                     "zone": pr_tests.zone_of(tests["state"], lacks), **pr_tests.size_of(p, opts)})
     return out

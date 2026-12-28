@@ -139,6 +139,8 @@ section.off, .head.off { display: none !important; }
 .airsign .dstate.stuck i, #depcard .dstate.stuck i { color: #f06a6b; } .airsign .dstate.watch i { color: #fbb315; } .airsign .dstate.ok i { color: #2fc447; }
 .vis { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 11px; font-weight: 400; opacity: .85; } .vis.public { border-style: dashed; } .vis.fork { border-style: double; border-width: 3px; }
 #depshow .chip[aria-pressed="false"] { opacity: .6; text-decoration: line-through; } #laneothers { margin-top: 14px; } #laneothers a { color: var(--ink); } #laneothers span.one { display: inline-block; margin: 0 14px 6px 0; } #laneothers .off { opacity: .6; }
+.mergebox { margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 10px; } .mergebox h3 { margin: 0 0 6px; } .mergebox p { margin: 6px 0 0; } .mergebox ol, .mergebox ul { margin: 4px 0 0; padding-left: 22px; } .mergebox ul { list-style: none; padding-left: 4px; }
+.chip.go { border-color: var(--accent); font-weight: 600; } .drop { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 4px; } #lanegrid .pick { margin-right: 8px; }
 .steps { list-style: none; margin: 8px 0 0; padding: 0; } .steps li { display: flex; gap: 6px; margin-top: 3px; } .lacks { font-weight: 600; }
 .tcat { display: grid; grid-template-columns: 18px 1fr auto; gap: 0 6px; margin-top: 7px; align-items: baseline; } .tcat small { grid-column: 2 / 4; }
 .tbar { grid-column: 2 / 4; display: flex; gap: 1px; height: 6px; margin-top: 3px; border-radius: 3px; overflow: hidden; background: #39434f; } .tbar i { height: 100%; background: currentColor; }

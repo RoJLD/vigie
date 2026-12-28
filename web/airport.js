@@ -61,9 +61,10 @@ function duskTexture() {
 
 /**
  * stage: the element it fills. label(repo): the HTML of a runway's sign. tip(repo, plane): the HTML of the hover.
- * onPick(repo index, plane index): something was picked (-1: none). onQuiet(index): a hangar was. It throws where WebGL is not there.
+ * onPick(repo index, plane index): something was picked (-1: none). onQuiet(index): a hangar was.
+ * onAdd(repo index, plane index): one more, or one less, among the chosen (Ctrl or Shift and a click). It throws where WebGL is not there.
  */
-export function airport(stage, { label, tip, onPick, onQuiet = () => {}, describedBy = "" }) {
+export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd = () => {}, describedBy = "" }) {
   const canvas = document.createElement("canvas");
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-label", "Aéroport : une piste par dépôt, un avion par PR ouverte. Le tableau donne la même chose en texte.");
@@ -110,6 +111,11 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, describ
   const bulb = new THREE.SphereGeometry(0.17, 12, 8);
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.4, 40), new THREE.MeshBasicMaterial({ color: "#fff", transparent: true, opacity: 0.95, toneMapped: false }));
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(LW - 0.2, 1), new THREE.MeshBasicMaterial({ color: "#9fc9ff", transparent: true, opacity: 0.16, depthWrite: false }));
+  // the chosen ones: a flat square under each, so that it is not taken for the picked one's ring
+  const squares = new THREE.InstancedMesh(new THREE.RingGeometry(1.25, 1.55, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: "#ffd45c", toneMapped: false }), 400);
+  squares.count = 0;
+  squares.frustumCulled = false;
+  scene.add(squares);
   ring.rotation.x = halo.rotation.x = -Math.PI / 2;
   ring.visible = halo.visible = false;
   scene.add(ring, halo);
@@ -290,11 +296,14 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, describ
     for (const [id, old] of before) {
       const i = lane.get(old.lane);
       if (here.has(id) || i === undefined || leaving.length >= 24) continue;
-      const mesh = new THREE.Mesh(kinds[old.kind].geometry, new THREE.MeshStandardMaterial({ vertexColors: true, color: PLANE[old.state] || PLANE.free, roughness: 0.42 }));
-      mesh.position.set(X(i) + old.off, 0, old.z);
-      scene.add(mesh);
-      leaving.push({ mesh, x: X(i), merged: (repos[i].merged || []).includes(old.number), speed: 3, t: 0 });
+      depart(i, old.kind, old.state, [X(i) + old.off, old.z], (repos[i].merged || []).includes(old.number));
     }
+  }
+  function depart(i, kind, state, [x, z], merged) {
+    const mesh = new THREE.Mesh(kinds[kind].geometry, new THREE.MeshStandardMaterial({ vertexColors: true, color: PLANE[state] || PLANE.free, roughness: 0.42 }));
+    mesh.position.set(x, 0, z);
+    scene.add(mesh);
+    leaving.push({ mesh, x: X(i), merged, speed: 3, t: 0 });
   }
   function travel(dt) {
     if (trips.length) {
@@ -488,7 +497,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, describ
         dirty = true;
       }
       let blinks = false;
-      if (!trips.length) lights.forEach((l, k) => { if (l.state === "run") { shine(k, null, 1.2 + 0.4 * Math.sin(now / 230)); blinks = true; } });
+      if (!trips.length) lights.forEach((l, k) => { if (l.state === "run" && was?.has(key(repos[l.i], repos[l.i].prs[l.j]))) { shine(k, null, 1.2 + 0.4 * Math.sin(now / 230)); blinks = true; } });
       if (blinks) { lamps.instanceMatrix.needsUpdate = true; dirty = true; }
     }
     if (dirty) { dirty = false; place(); renderer.render(scene, camera); writeSigns(); }
@@ -555,6 +564,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, describ
     canvas.classList.remove("drag");
     if (!was || !down || down.moved || e.type !== "pointerup") return;
     const hit = under(e);
+    if (hit && hit[1] >= 0 && (e.ctrlKey || e.metaKey || e.shiftKey)) { onAdd(hit[0], hit[1]); return; }
     if (hit?.shed !== undefined) { sel = { lane: -1, plane: -1 }; mark(); onQuiet(hit.shed); }
     else if (hit) pick(hit[0], hit[1], hit[1] < 0); else pick(-1, -1, false);
   };
@@ -620,6 +630,31 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, describ
       sel = picked;
       mark();
       resize();
+    },
+    /** The chosen ones: [[repo index, plane index], ...]. */
+    choose(list) {
+      squares.count = Math.min(400, list.length);
+      list.slice(0, 400).forEach(([i, j], k) => {
+        const [x, z] = places[i].at[j];
+        o.rotation.set(0, 0, 0); o.position.set(x, 0.08, z); o.scale.setScalar(kinds[kindOf(repos[i].prs[j])].long / kinds[USUAL].long); o.updateMatrix();
+        squares.setMatrixAt(k, o.matrix);
+      });
+      squares.instanceMatrix.needsUpdate = true;
+      dirty = true;
+    },
+    /** It has just been merged: it takes off now, without waiting for the next reading. */
+    leave(i, j) {
+      const p = repos[i]?.prs[j], one = p && fleet[kindOf(p)], k = one ? one.who.findIndex(([a, b]) => a === i && b === j) : -1;
+      if (k < 0) return;
+      o.position.set(0, -50, 0); o.rotation.set(0, 0, 0); o.scale.setScalar(0.001); o.updateMatrix();
+      one.mesh.setMatrixAt(k, o.matrix);
+      one.mesh.instanceMatrix.needsUpdate = true;
+      lights.forEach((l, n) => { if (l.i === i && l.j === j) lamps.setMatrixAt(n, o.matrix); });
+      lamps.instanceMatrix.needsUpdate = true;
+      was?.delete(key(repos[i], p));
+      if (moving) depart(i, kindOf(p), p.state, places[i].at[j], true);
+      renderer.shadowMap.needsUpdate = true;
+      dirty = true;
     },
     select(lane, plane, fly) { sel = { lane, plane }; mark(); if (fly) look(); },
     whole() { touched = false; go(whole()); },

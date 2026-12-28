@@ -43,8 +43,10 @@
       <div class="depbar" role="toolbar" aria-label="Affichage du tableau des départs">
         <button class="chip" id="depv-table" aria-pressed="true">Tableau</button><button class="chip" id="depv-airport" aria-pressed="false">Aéroport 3D</button>
         <span id="depcam" hidden><button class="chip" id="depwhole">Vue d'ensemble</button><button class="chip" id="depabove">Vue du dessus</button><button class="chip" id="depin" aria-label="Rapprocher">+</button><button class="chip" id="depout" aria-label="Éloigner">−</button><button class="chip" id="depmove" aria-pressed="true">Animation</button></span>
+        <button class="chip" id="depzone" hidden>Choisir toutes les prêtes</button>
       </div>
       <div class="depbar" id="depshow" role="group" aria-label="Dépôts montrés"></div>
+      <div id="depmerge" class="mergebox" aria-live="polite" hidden></div>
       <div id="deptable">
         <div class="scroll"><table id="lanegrid"></table></div>
         <div class="legend" id="lanelegend"></div>

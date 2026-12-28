@@ -295,7 +295,7 @@ function departures(d: Json | null): Json | null {
       merged: rows(r.merged).map((m) => Number(m.number)),
       why: Array.isArray(r.why) ? r.why.map(String) : [],
       prs: rows(r.prs).map((p) => ({
-        ...pick(p, ["number", "title", "opened_at", "state", "zone", "size", "lines", "by_tool", "files", "sure", "steps"]),
+        ...pick(p, ["number", "title", "opened_at", "head", "state", "zone", "size", "lines", "by_tool", "files", "sure", "steps"]),
         missing: Array.isArray(p.missing) ? p.missing.map(String) : null,
         meets: Array.isArray(p.meets) ? p.meets.map(Number) : [],
         tests: planeTests(p.tests),
@@ -304,6 +304,11 @@ function departures(d: Json | null): Json | null {
     others: rows(d.others).map((r) => pick(r, ["repo", "url", "private", "fork", "archived", "pushed_at", "open"])),
     errors: Array.isArray(d.errors) ? d.errors.map(String) : [],
   };
+}
+
+// The pull requests of the last board, "owner/name#7" to the commit it showed.
+export function headsOf(dir: string): Map<string, string> {
+  return new Map(rows(load(join(dir, "departures.json"))?.repos).flatMap((r) => rows(r.prs).map((p) => [`${String(r.repo)}#${Number(p.number)}`, String(p.head ?? "")] as [string, string])));
 }
 
 export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now(), ranking: string | null = null): Json {

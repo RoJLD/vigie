@@ -1,6 +1,8 @@
 // The departures board of the Flux view: one line per active repository, the stuck ones first, and per open pull request
 // where its tests are. The same reading as a table, or as an airport (airport.js, loaded only when it is asked for).
 // Every text of a reading goes through esc(), every link through href(): they come from the code host.
+import { mergeDesk } from "/merges.js";
+
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const href = (u) => (/^https?:\/\//i.test(String(u)) ? esc(u) : "#");
 const nb = (x, d = 0) => Number(x).toLocaleString("fr-FR", { maximumFractionDigits: d });
@@ -78,6 +80,13 @@ export function departuresBoard({ short }) {
     $("depshow").querySelector(`button[data-show="${k}"]`).focus();
   });
 
+  // Asking for merges: off unless this machine's setting names the folder (merges.js).
+  const desk = mergeDesk({ short, find: (repo, number) => raw && raw.repos.find((r) => r.repo === repo)?.prs.find((p) => p.number === number),
+    onChange: () => { $("depzone").hidden = !desk.on(); if (!d) return; if (view === "table") table(); else if (three) three.choose(chosen()); card(); },
+    onMerged: (repo, number) => { const lane = d ? d.repos.findIndex((r) => r.repo === repo) : -1, plane = lane < 0 ? -1 : d.repos[lane].prs.findIndex((p) => p.number === number); if (three && plane >= 0) three.leave(lane, plane); } });
+  const chosen = () => d.repos.flatMap((r, i) => r.prs.flatMap((p, j) => (desk.has(r.repo, p.number) ? [[i, j]] : [])));
+  $("depzone").onclick = () => d && desk.zone(d.repos);
+
   const name = (r, p) => `${esc(short(r.repo))} #${Number(p.number)}`;
   const link = (r, p) => href(`${r.url}/pull/${p.number}`);
   const age = (p) => { const t = Date.parse(p.opened_at); return Number.isFinite(t) ? dur((Date.now() - t) / 60000) : "?"; };
@@ -120,7 +129,7 @@ export function departuresBoard({ short }) {
       `<td>${r.empty_h == null ? "<small>trop peu de sorties</small>" : r.empty_h ? "en " + dur(r.empty_h * 60) : "vide"}</td></tr>` +
       (wide && prs.length ? `<tr class="prs"><td colspan="7">${prs.map((p) => {
         const quiet = silence(p);
-        return `<div class="pr${picked.repo === r.repo && picked.number === p.number ? " here" : ""}" data-pr="${Number(p.number)}"><span><a href="${link(r, p)}" target="_blank" rel="noopener">#${Number(p.number)} ${esc(p.title)}</a></span>` +
+        return `<div class="pr${picked.repo === r.repo && picked.number === p.number ? " here" : ""}" data-pr="${Number(p.number)}"><span>${desk.can(p) ? `<input type="checkbox" class="pick" data-pick="${i}" data-n="${Number(p.number)}"${desk.has(r.repo, p.number) ? " checked" : ""} aria-label="Choisir ${name(r, p)} pour la fusion">` : ""}<a href="${link(r, p)}" target="_blank" rel="noopener">#${Number(p.number)} ${esc(p.title)}</a></span>` +
           `<span><i class="dkey p-${esc(p.state)}"></i>${PLANE[p.state] || ""}${sized(p) ? `<br><small>${lines(p)}</small>` : ""}</span><span>${p.tests.cats.map((c) => { const m = mark(c), how = progress(c); return `<span class="tchip"><span class="t-${m[1]}">${m[0]}</span> ${esc(c.name)}${how ? ` ${how}` : ""}${c.step ? ` : ${step(c)}` : ""}</span>`; }).join("")}${p.steps && p.steps.review !== "none" ? `<span class="tchip"><span class="t-${SAID[p.steps.review][1]}">${SAID[p.steps.review][0]}</span> Relecture ${stepWord("review", p.steps.review)}</span>` : ""}${quiet ? `<small>${quiet}</small>` : ""}${p.missing ? `<br><small>${lacks(p)}</small>` : ""}</span></div>`;
       }).join("")}</td></tr>` : "");
   }
@@ -140,6 +149,15 @@ export function departuresBoard({ short }) {
     $("lanegrid").querySelector(`button[data-more="${Number(b.dataset.more)}"]`).focus();
   });
 
+  $("lanegrid").addEventListener("change", (e) => {
+    const b = e.target.closest("input[data-pick]");
+    if (!b) return;
+    const r = d.repos[Number(b.dataset.pick)], n = Number(b.dataset.n);
+    desk.toggle(r.repo, r.prs.find((p) => p.number === n));
+    const again = $("lanegrid").querySelector(`input[data-pick="${Number(b.dataset.pick)}"][data-n="${n}"]`);
+    if (again) again.focus();
+  });
+
   // ---- what is picked: one for the two views, and in the address, so that a reload or a link comes back to it
   const where = () => { const lane = d ? d.repos.findIndex((r) => r.repo === picked.repo) : -1; return { lane, plane: lane < 0 ? -1 : (d.repos[lane].prs || []).findIndex((p) => p.number === picked.number) }; };
   function card() {
@@ -147,7 +165,12 @@ export function departuresBoard({ short }) {
     c.hidden = at.lane < 0;
     if (c.hidden) return;
     const r = d.repos[at.lane], p = at.plane < 0 ? null : r.prs[at.plane];
-    c.innerHTML = '<button class="close" aria-label="Fermer la fiche">✕</button>' + (p ? planeCard(r, p, true) : laneCard(r));
+    const ready = p ? 0 : r.prs.filter((x) => x.zone === "ready" && desk.can(x)).length;
+    c.innerHTML = '<button class="close" aria-label="Fermer la fiche">✕</button>' + (p ? planeCard(r, p, true) : laneCard(r)) +
+      (p && desk.can(p) ? `<p><button class="chip" data-act="pick">${desk.has(r.repo, p.number) ? "Retirer du choix" : "Choisir pour la fusion"}</button></p>` : "") +
+      (ready ? `<p><button class="chip" data-act="zone">Choisir ses PR prêtes (${nb(ready)})</button></p>` : "");
+    const act = c.querySelector("[data-act]");
+    if (act) act.onclick = () => { if (p) desk.toggle(r.repo, p); else desk.zone([r]); const again = $("depcard").querySelector("[data-act]"); if (again) again.focus(); };
     c.querySelector(".close").onclick = () => { pick(-1, -1); if (three) { three.select(-1, -1, true); three.focus(); } };
   }
   function pick(lane, plane) {
@@ -191,7 +214,7 @@ export function departuresBoard({ short }) {
         loading ||= import("/airport.js");
         const { airport } = await loading;
         if (view !== "airport" || three) return;
-        three = airport($("depstage"), { onPick: pick, onQuiet: quiet, tip: (r, p) => (p ? planeCard(r, p, false) : quietCard(r)), describedBy: "depkeys",
+        three = airport($("depstage"), { onPick: pick, onQuiet: quiet, onAdd: (i, j) => desk.toggle(d.repos[i].repo, d.repos[i].prs[j]), tip: (r, p) => (p ? planeCard(r, p, false) : quietCard(r)), describedBy: "depkeys",
           label: (r) => { const s = LANE[r.state] || LANE.ok; return `<b>${esc(short(r.repo))}</b>${tag(r)}<span class="dstate ${esc(r.state)}"><i aria-hidden="true">${s[0]}</i> ${nb(r.open)} PR</span>`; } });
         three.move(moving);
       } catch {
@@ -204,6 +227,7 @@ export function departuresBoard({ short }) {
       } finally { $("depwait").hidden = true; }
     }
     three.draw(d, where(), live);
+    three.choose(chosen());
     card();
     if (where().lane >= 0) three.select(where().lane, where().plane, true);
   }
@@ -221,7 +245,8 @@ export function departuresBoard({ short }) {
   // `live`: a new reading, so what changed is shown moving; a filter moves nothing.
   function paint(live) {
     cut();
-    if (three && view === "airport") { three.draw(d, where(), live); card(); } else show(view, live);
+    if (three && view === "airport") { three.draw(d, where(), live); three.choose(chosen()); card(); } else show(view, live);
+    if (live) desk.follow();
   }
 
   return {
