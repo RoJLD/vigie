@@ -3,19 +3,25 @@
 // asked for, with three.js (web/vendor, MIT).
 //
 // Each lane, from the front: the runway (the merge), the planes ready to go, the hall of the tests, as long as they last,
-// then the planes that wait for them beside a strip as long as that wait, and the drafts at the far end.
+// then the planes that wait for them beside a strip as long as that wait, and the drafts at the far end. Behind them all,
+// one hangar per repository without a pull request.
 import * as THREE from "/vendor/three-0.187.0.js";
 import { park } from "/parking.js";
 import { merge, planes as planeKinds } from "/planes.js";
 
 export const PLANE = { free: "#338ced", crossing: "#f08238", conflict: "#dc3c3d", draft: "#8b95a3" };
-export const LAMP = { green: "#2fc447", red: "#f06a6b", running: "#58a6ff", queued: "#fbb315", none: "#8b95a3", refused: "#8b95a3" };
+export const LAMP = { ok: "#2fc447", bad: "#f06a6b", run: "#58a6ff", wait: "#fbb315", none: "#5b6573" };
 export const LANE = { stuck: "#f06a6b", watch: "#fbb315", ok: "#2fc447" };
 
 const LW = 5.4; // the width of a lane
-const HALL = -19; // where the hall of the tests begins
+const READY = 10.6, REVIEW = -12.2; // how deep the ready ones go, and where those that lack only a review begin
+const HALL = -25; // where the hall of the tests begins
+const SHED = 3.2; // the room of one hangar
 const GHOSTS = 48;
 const USUAL = 2; // the plane of a pull request whose size was not read, and of the white ones that take off
+// The mast over a plane, from the bottom: one light per step to the merge. An older reading has its tests alone.
+const OLD = { green: "ok", red: "bad", running: "run", queued: "wait" };
+const mast = (p) => (p.steps ? [p.steps.quick, p.steps.full, p.steps.review].filter((s) => s != null) : [OLD[p.tests.state] || "none"]);
 const kindOf = (p) => (Number.isInteger(p.size) && p.size >= 0 && p.size <= 4 ? p.size : USUAL);
 
 // ---- the sky over a lane: where its queue goes (0: stable, 1: it grows a little, 2: it grows fast)
@@ -55,9 +61,9 @@ function duskTexture() {
 
 /**
  * stage: the element it fills. label(repo): the HTML of a runway's sign. tip(repo, plane): the HTML of the hover.
- * onPick(repo index, plane index): something was picked (-1: none). It throws where WebGL is not there.
+ * onPick(repo index, plane index): something was picked (-1: none). onQuiet(index): a hangar was. It throws where WebGL is not there.
  */
-export function airport(stage, { label, tip, onPick, describedBy = "" }) {
+export function airport(stage, { label, tip, onPick, onQuiet = () => {}, describedBy = "" }) {
   const canvas = document.createElement("canvas");
   canvas.tabIndex = 0;
   canvas.setAttribute("aria-label", "Aéroport : une piste par dépôt, un avion par PR ouverte. Le tableau donne la même chose en texte.");
@@ -74,7 +80,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
 
-  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, 1, 600);
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, 1, 1600);
   scene.background = duskTexture();
   scene.fog = new THREE.Fog("#75839a", 130, 330);
   scene.add(new THREE.HemisphereLight("#cfe0ff", "#33443a", 1.5));
@@ -94,21 +100,21 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   const kinds = planeKinds(), skies = [0, 1, 2].map(skyMaterial);
   const M = {
     tarmac: mat("#4a525e"), strip: mat("#333a44"), white: mat("#eef1f5"), test: mat("#7f6de0"), wait: mat("#00977b"), dull: mat("#667080"),
-    wall: mat("#8f9bab"), glass: mat("#9fc6e8", { emissive: "#ffd89a", emissiveIntensity: 0.35, roughness: 0.3 }),
+    wall: mat("#8f9bab"), fence: mat("#c9a24a"), shed: mat("#6f7f93"), shut: mat("#4c5663"), roof: mat("#39424f"), gone: mat("#3d434b"), glass: mat("#9fc6e8", { emissive: "#ffd89a", emissiveIntensity: 0.35, roughness: 0.3 }),
     plane: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 }), lamp: new THREE.MeshBasicMaterial({ toneMapped: false }),
     ghost: new THREE.MeshStandardMaterial({ vertexColors: true, color: "#fff", transparent: true, opacity: 0.75, roughness: 0.4 }),
     hall: new THREE.MeshStandardMaterial({ color: "#a596ff", transparent: true, opacity: 0.2, roughness: 0.3, depthWrite: false }),
     hallDull: new THREE.MeshStandardMaterial({ color: "#b9c1cc", transparent: true, opacity: 0.2, roughness: 0.3, depthWrite: false }),
     gate: Object.fromEntries(Object.entries(LANE).map(([k, c]) => [k, mat(c, { emissive: c, emissiveIntensity: 0.35 })])),
   };
-  const bulb = new THREE.SphereGeometry(0.21, 14, 10);
+  const bulb = new THREE.SphereGeometry(0.17, 12, 8);
   const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.4, 40), new THREE.MeshBasicMaterial({ color: "#fff", transparent: true, opacity: 0.95, toneMapped: false }));
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(LW - 0.2, 1), new THREE.MeshBasicMaterial({ color: "#9fc9ff", transparent: true, opacity: 0.16, depthWrite: false }));
   ring.rotation.x = halo.rotation.x = -Math.PI / 2;
   ring.visible = halo.visible = false;
   scene.add(ring, halo);
 
-  let repos = [], places = [], order = [], far = -40, world = null, fleet = [], lamps = null, ghosts = null, flying = [], phase = [], signs = [], built = [], days = 2;
+  let repos = [], places = [], order = [], far = -40, world = null, fleet = [], lamps = null, ghosts = null, flying = [], phase = [], signs = [], built = [], days = 2, sheds = [], cols = 1, field = 0, lights = [], trips = [], leaving = [], was = null;
   let sel = { lane: -1, plane: -1 }, moving = true, dirty = true, W = 1, H = 1, touched = false, dead = false, sized = false;
   const o = new THREE.Object3D(), color = new THREE.Color(), v = new THREE.Vector3();
   const X = (i) => (i - (repos.length - 1) / 2) * LW;
@@ -117,22 +123,31 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   function stand() {
     places = repos.map((r, i) => {
       const length = r.tests ? 1.9 + Math.min(60, r.tests.run) * 0.17 : 1.9, back = HALL - length, at = [];
-      const zone = { ready: [], control: [], waiting: [], parked: [] };
+      const zone = { ready: [], review: [], control: [], waiting: [], parked: [] };
       r.prs.forEach((p, index) => (zone[p.zone] || zone.waiting).push({ index, ...kinds[kindOf(p)] }));
       const put = (list, from, room) => {
         const { at: spots, end } = park(list, from, room);
         for (const [index, x, z] of spots) at[index] = [X(i) + x, z];
         return end;
       };
-      put(zone.ready, -0.6, -HALL - 1.4);
+      put(zone.ready, -0.6, READY);
+      put(zone.review, REVIEW, -HALL + REVIEW - 0.8);
       put(zone.control, HALL - 0.2, length - 0.4);
       const end = put(zone.waiting, back - 0.6);
       return { at, length, back, end: put(zone.parked, end - (zone.parked.length ? 1.2 : 0)) };
     });
-    far = Math.min(-34, ...places.map((p) => p.end)) - 3;
+    far = Math.min(-40, ...places.map((p) => p.end)) - 3;
+    // the hangars, behind the terminal, in rows as wide as the runways
+    cols = Math.max(12, Math.floor(Math.max(1, repos.length) * LW / SHED));
+    field = far - 11;
   }
 
+  const shedAt = (k) => [(k % cols - (Math.min(cols, sheds.length) - 1) / 2) * SHED, field - Math.floor(k / cols) * SHED];
+  const back = () => (sheds.length ? field - Math.ceil(sheds.length / cols) * SHED : far - 7);
   function build() {
+    trips = [];
+    for (const l of leaving) scene.remove(l.mesh);
+    leaving = [];
     if (world) {
       scene.remove(world);
       for (const m of [...fleet.map((f) => f.mesh), lamps, ghosts]) m.dispose();
@@ -148,18 +163,28 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     };
     const wide = repos.length * LW;
     repos.forEach((r, i) => {
-      const x = X(i), { length, back } = places[i], gate = M.gate[r.state] || M.gate.ok, grows = r.opened - r.closed;
+      const x = X(i), { length, back: behind } = places[i], gate = M.gate[r.state] || M.gate.ok, grows = r.opened - r.closed;
       box(LW - 0.5, 0.08, -far, M.tarmac, x, -0.05, far / 2);
-      box(LW - 0.5, 0.1, 11, M.strip, x, -0.03, 6);
-      for (let z = 1.5; z < 9.4; z += 2.3) box(0.16, 0.02, 1.1, M.white, x, 0.04, z);
+      // the runway says whose it is: two lines at its edges when public, a fence when private, two ends for a fork
+      if (r.fork) { box(LW - 0.5, 0.1, 6.5, M.strip, x, -0.03, 3.75); for (const s of [-1, 1]) box(1.9, 0.1, 4.5, M.strip, x + s * 1.5, -0.03, 9.25); }
+      else box(LW - 0.5, 0.1, 11, M.strip, x, -0.03, 6);
+      for (const s of [-1, 1]) {
+        const edge = x + s * (LW / 2 - 0.36);
+        if (r.private) {
+          for (let z = 0.7; z < 11.6; z += 1.8) box(0.12, 0.75, 0.12, M.fence, edge, 0.38, z, true);
+          for (const y of [0.35, 0.66]) box(0.05, 0.06, 10.9, M.fence, edge, y, 6.1);
+        } else if (r.private === false) box(0.1, 0.02, 10.8, M.white, edge - s * 0.12, 0.04, 6);
+      }
+      box(LW - 1.2, 0.02, 0.14, M.white, x, 0.02, REVIEW + 0.5);
+      for (let z = 1.5; z < (r.fork ? 6.4 : 9.4); z += 2.3) box(0.16, 0.02, 1.1, M.white, x, 0.04, z);
       for (const s of [-1.5, -0.9, 0.9, 1.5]) box(0.28, 0.02, 1.4, M.white, x + s, 0.04, 10.5);
       box(LW - 0.9, 1.7, length, r.tests ? M.hall : M.hallDull, x, 0.88, HALL - length / 2);
       box(LW - 0.9, 0.03, length, r.tests ? M.test : M.dull, x, 0.045, HALL - length / 2);
-      for (const z of [HALL, back]) {
+      for (const z of [HALL, behind]) {
         for (const s of [-1, 1]) box(0.2, 2, 0.2, gate, x + s * (LW / 2 - 0.42), 1, z, true);
         box(LW - 0.64, 0.34, 0.3, gate, x, 2.02, z, true);
       }
-      if (r.tests) { const w = Math.min(26, r.tests.wait_high * 0.11); if (w > 0.05) box(0.5, 0.04, w, M.wait, x - LW / 2 + 0.55, 0.05, back - w / 2); }
+      if (r.tests) { const w = Math.min(26, r.tests.wait_high * 0.11); if (w > 0.05) box(0.5, 0.04, w, M.wait, x - LW / 2 + 0.55, 0.05, behind - w / 2); }
       const sky = new THREE.Sprite(skies[grows >= 10 ? 2 : grows > 2 ? 1 : 0]);
       sky.position.set(x, 4.1, HALL);
       sky.scale.set(1.9, 1.9, 1);
@@ -171,6 +196,13 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     box(1.3, 8, 1.3, M.wall, wide * 0.24, 4, far - 5, true);
     box(2.7, 1.5, 2.7, M.glass, wide * 0.24, 8.6, far - 5, true);
     box(3.1, 0.25, 3.1, M.wall, wide * 0.24, 9.5, far - 5, true);
+    sheds.forEach((r, k) => {
+      const [x, z] = shedAt(k), wall = r.archived ? M.gone : M.shed;
+      box(2.3, r.archived ? 0.7 : 1.15, 2, wall, x, r.archived ? 0.35 : 0.58, z, true);
+      box(2.5, 0.16, 2.2, r.archived ? M.gone : M.roof, x, r.archived ? 0.76 : 1.22, z, true);
+      box(1.6, 0.72, 0.06, r.archived || r.private ? M.shut : M.glass, x, 0.38, z + 1.02);
+      if (r.fork) box(0.12, 0.74, 0.08, M.white, x, 0.38, z + 1.04);
+    });
     built = [];
     for (const [m, { parts, casts }] of boxes) {
       const b = new THREE.Mesh(merge(parts), m);
@@ -182,7 +214,6 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     renderer.shadowMap.needsUpdate = true;
 
     order = repos.flatMap((r, i) => r.prs.map((_, j) => [i, j]));
-    const room = Math.max(1, order.length);
     // one mesh per kind of plane, each with the planes it draws
     fleet = kinds.map(({ geometry }, kind) => {
       const who = order.filter(([i, j]) => kindOf(repos[i].prs[j]) === kind), mesh = new THREE.InstancedMesh(geometry, M.plane, Math.max(1, who.length));
@@ -198,26 +229,22 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
       mesh.computeBoundingSphere();
       return { mesh, who };
     });
-    lamps = new THREE.InstancedMesh(bulb, M.lamp, room);
+    lights = [];
+    order.forEach(([i, j]) => mast(repos[i].prs[j]).forEach((state, level) => lights.push({ i, j, state, level })));
+    lamps = new THREE.InstancedMesh(bulb, M.lamp, Math.max(1, lights.length));
     ghosts = new THREE.InstancedMesh(kinds[USUAL].geometry, M.ghost, GHOSTS);
-    lamps.count = order.length;
+    lamps.count = lights.length;
     ghosts.count = 0;
     lamps.frustumCulled = ghosts.frustumCulled = false;
-    order.forEach(([i, j], k) => {
-      const p = repos[i].prs[j], [x, z] = places[i].at[j], t = p.tests.state;
-      o.rotation.set(0, 0, 0);
-      o.position.set(x, kinds[kindOf(p)].lamp, z); o.scale.setScalar(t === "running" ? 1.35 : t === "none" || t === "refused" ? 0.62 : 1); o.updateMatrix();
-      lamps.setMatrixAt(k, o.matrix);
-      lamps.setColorAt(k, color.set(LAMP[t] || LAMP.none));
-    });
+    lights.forEach((l, k) => { shine(k); lamps.setColorAt(k, color.set(LAMP[l.state] || LAMP.none)); });
     lamps.computeBoundingSphere();
     world.add(...fleet.map((f) => f.mesh), lamps, ghosts);
     flying = [];
     phase = repos.map((_, i) => phase[i] ?? Math.random());
-    const reach = Math.max(wide / 2 + 8, 30);
+    const reach = Math.max(wide / 2 + 8, 30, cols * SHED / 2 + 4);
     sun.position.set(-50, 62, far / 2 + 48);
     sun.target.position.set(0, 0, far / 2 + 4);
-    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: -far / 2 + 34, bottom: far / 2 - 34, near: 10, far: 260 });
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: -back() / 2 + 34, bottom: back() / 2 - 34, near: 1, far: 420 });
     sun.shadow.camera.updateProjectionMatrix();
 
     for (const s of signs) s.remove();
@@ -236,15 +263,85 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     dirty = true;
   }
 
+  // One light of a mast, over its plane; `at` while the plane rolls.
+  function shine(k, at = null, big = 1) {
+    const { i, j, state, level } = lights[k], [x, z] = places[i].at[j];
+    o.rotation.set(0, 0, 0);
+    o.position.set(at ? at[0] : x, kinds[kindOf(repos[i].prs[j])].lamp + level * 0.4 + (at ? at[1] : 0), at ? at[2] : z);
+    o.scale.setScalar((state === "none" ? 0.6 : 1) * big);
+    o.updateMatrix();
+    lamps.setMatrixAt(k, o.matrix);
+  }
+
+  // ---- what changed since the last reading, shown moving: from where each plane stood to where it stands now
+  const key = (r, p) => r.repo + "#" + p.number;
+  function remember() {
+    was = new Map(repos.flatMap((r, i) => r.prs.map((p, j) => [key(r, p), { lane: r.repo, number: p.number, off: places[i].at[j][0] - X(i), z: places[i].at[j][1], kind: kindOf(p), state: p.state }])));
+  }
+  function changes(before) {
+    const lane = new Map(repos.map((r, i) => [r.repo, i]));
+    fleet.forEach(({ mesh, who }) => who.forEach(([i, j], k) => {
+      const [x, z] = places[i].at[j], old = before.get(key(repos[i], repos[i].prs[j]));
+      const from = old ? [X(i) + old.off, 0, old.z] : [x, 9, far - 14];       // a new one lands from behind
+      if (old && Math.hypot(from[0] - x, from[2] - z) < 0.05) return;
+      trips.push({ mesh, k, from, to: [x, z], t: 0, lasts: old ? 2.6 : 3.4, lights: lights.flatMap((l, n) => (l.i === i && l.j === j ? [n] : [])) });
+    }));
+    const here = new Set(repos.flatMap((r) => r.prs.map((p) => key(r, p))));
+    for (const [id, old] of before) {
+      const i = lane.get(old.lane);
+      if (here.has(id) || i === undefined || leaving.length >= 24) continue;
+      const mesh = new THREE.Mesh(kinds[old.kind].geometry, new THREE.MeshStandardMaterial({ vertexColors: true, color: PLANE[old.state] || PLANE.free, roughness: 0.42 }));
+      mesh.position.set(X(i) + old.off, 0, old.z);
+      scene.add(mesh);
+      leaving.push({ mesh, x: X(i), merged: (repos[i].merged || []).includes(old.number), speed: 3, t: 0 });
+    }
+  }
+  function travel(dt) {
+    if (trips.length) {
+      trips = trips.filter((m) => {
+        m.t = Math.min(1, m.t + dt / m.lasts);
+        const e = m.t * m.t * (3 - 2 * m.t), at = [m.from[0] + (m.to[0] - m.from[0]) * e, m.from[1] * (1 - e) ** 2, m.from[2] + (m.to[1] - m.from[2]) * e];
+        o.rotation.set(at[1] > 0.05 ? -0.06 : 0, 0, 0); o.position.set(...at); o.scale.setScalar(1); o.updateMatrix();
+        m.mesh.setMatrixAt(m.k, o.matrix);
+        m.mesh.instanceMatrix.needsUpdate = true;
+        for (const n of m.lights) shine(n, at);
+        return m.t < 1;
+      });
+      lamps.instanceMatrix.needsUpdate = true;
+      renderer.shadowMap.needsUpdate = true;
+      dirty = true;
+    }
+    if (leaving.length) {
+      leaving = leaving.filter((l) => {
+        const q = l.mesh.position;
+        l.t += dt;
+        if (l.merged) {
+          // to the middle of its runway, then off
+          q.x += (l.x - q.x) * Math.min(1, dt * 1.5);
+          l.speed += dt * (q.z > -2 ? 14 : 5);
+          q.z += l.speed * dt;
+          const up = Math.max(0, q.z - 5);
+          q.y = up * up * 0.018 + up * 0.05;
+          l.mesh.rotation.x = -Math.min(0.32, up * 0.05);
+        } else l.mesh.scale.setScalar(Math.max(0.01, 1 - l.t / 1.6));
+        const stays = l.merged ? q.z < 46 : l.t < 1.6;
+        if (!stays) { scene.remove(l.mesh); l.mesh.material.dispose(); }
+        return stays;
+      });
+      dirty = true;
+    }
+  }
+
   // ---- the camera: an orbit around a point of the ground
   const V = { x: 0, z: -13, d: 90, yaw: -0.1, pitch: 0.5 };
   let goal = null;
   function place() {
     const half = Math.max(1, repos.length * LW / 2);
     V.pitch = Math.max(0.12, Math.min(1.54, V.pitch));
-    V.d = Math.max(9, Math.min(260, V.d));
+    V.d = Math.max(9, Math.min(520, V.d));
+    scene.fog.near = 110 + V.d * 1.1; scene.fog.far = 280 + V.d * 1.8;       // the far end stays clear from any height
     V.x = Math.max(-half, Math.min(half, V.x));
-    V.z = Math.max(far, Math.min(22, V.z));
+    V.z = Math.max(back(), Math.min(22, V.z));
     const flat = Math.cos(V.pitch) * V.d;
     camera.position.set(V.x + Math.sin(V.yaw) * flat, Math.sin(V.pitch) * V.d, V.z + Math.cos(V.yaw) * flat);
     camera.lookAt(V.x, 0, V.z);
@@ -254,7 +351,8 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   function fit(yaw, pitch, low) {
     const keep = { ...V }, half = repos.length * LW / 2, found = { x: 0, z: -22, yaw, pitch, d: 30 };
     const y = (x, z) => { v.set(x, 0, z).project(camera); return v.y; };
-    for (; found.d < 250; found.d += 1.5) {
+    const end = back() - 1;
+    for (; found.d < 500; found.d *= 1.03) {
       // the front edge put at `low` first: moving along the ground changes what the sides need
       Object.assign(V, found);
       let lo = far, hi = 22;
@@ -265,7 +363,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
       }
       found.z = V.z;
       let side = 0, top = -9;
-      for (const [x, z] of [[-half, 12.5], [half, 12.5], [-half, far - 4], [half, far - 4]]) {
+      for (const [x, z] of [[-half, 12.5], [half, 12.5], [-half, end], [half, end]]) {
         top = Math.max(top, y(x, z)); side = Math.max(side, Math.abs(v.x));
       }
       if (side < (W > 760 ? 0.93 : 1.02) && top < 0.9) break;
@@ -276,7 +374,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   // The room left under the runways is the signs': as many rows as their names need, so that they cover no plane.
   function whole() {
     measure();
-    const rows = Math.min(3, Math.max(1, Math.ceil(sizes.reduce((sum, [w]) => sum + w + 6, 0) / (W * 0.8)))), tall = sizes.length ? sizes[0][1] + 3 : 0;
+    const rows = Math.min(4, Math.max(1, Math.ceil(sizes.reduce((sum, [w]) => sum + w + 6, 0) / (W * 0.8)))), tall = sizes.length ? sizes[0][1] + 3 : 0;
     return fit(-0.1, W > 760 ? 0.4 : 0.8, Math.min(0.5, 0.06 + rows * tall * 2 / H));
   }
   function go(to) {
@@ -287,11 +385,11 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   function look() {
     if (sel.lane < 0) return go(whole());
     const p = sel.plane >= 0 ? places[sel.lane].at[sel.plane] : null, aside = W > 760;
-    go(p ? { x: p[0] + (aside ? 2.4 : 0), z: p[1], d: 21 * Math.max(1, kinds[kindOf(repos[sel.lane].prs[sel.plane])].long / 2.1), yaw: 0.42, pitch: 0.5 } : { x: X(sel.lane) + (aside ? 3 : 0), z: -13, d: 50, yaw: 0.22, pitch: 0.62 });
+    go(p ? { x: p[0] + (aside ? 2.4 : 0), z: p[1], d: 21 * Math.max(1, kinds[kindOf(repos[sel.lane].prs[sel.plane])].long / 2.1), yaw: 0.42, pitch: 0.5 } : { x: X(sel.lane) + (aside ? 3 : 0), z: -16, d: 56, yaw: 0.22, pitch: 0.62 });
   }
 
   // ---- the signs, real buttons over the picture; the zones' names at its left
-  const zones = [["Piste : la fusion", 6], ["Prêtes à partir", -8], ["Contrôle : les tests", -20], ["En attente", -31]].map(([text, z]) => {
+  const zones = [["Piste : la fusion", 6], ["Prêtes à fusionner", -5], ["À relire", -18], ["Contrôle : les tests", HALL - 1.5], ["En attente", HALL - 12]].map(([text, z]) => {
     const e = document.createElement("div");
     e.className = "airzone";
     e.textContent = text;
@@ -312,21 +410,25 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   }
   function writeSigns() {
     measure();
-    const taken = [[], [], []];      // three rows, so that two names never cover each other
+    // The picked one, then the stuck ones and the longest queues choose first: under its runway, or a row or two lower or
+    // higher. A name that would cover another is left out, wherever the camera is.
+    const taken = [], free = (x, y, w, h) => taken.every(([a, b, c, e]) => x > a + c + 3 || x + w < a - 3 || y > b + e + 2 || y + h < b - 2);
     signs.map((b, i) => [b, screen(X(i), 0, 12.4), i])
-      .sort((a, b) => (b[2] === sel.lane) - (a[2] === sel.lane) || a[1][0] - b[1][0])
+      .sort((a, b) => (b[2] === sel.lane) - (a[2] === sel.lane) || a[2] - b[2])
       .forEach(([b, [px, py, depth], i]) => {
         const [w, h] = sizes[i], x = px - w / 2;
-        const row = taken.findIndex((r) => r.every(([from, to]) => x > to + 3 || x + w < from - 3));
-        const shown = row >= 0 && x > -w * 0.4 && x < W - w * 0.6 && depth < 1 && py > -20 && py < H + 60;
-        if (shown) taken[row].push([x, x + w]);
-        const low = H - h - 4 - (py > H - 3 * h ? (2 - row) * (h + 3) : 0);
+        const near = depth < 1 && px > 0 && px < W && py > -20 && py < H + 60;
+        const left = Math.max(4, Math.min(W - w - 4, x)), first = Math.max(4, Math.min(H - h - 4, py));
+        const y = near ? [0, 1, 2, 3, -1].map((k) => first + k * (h + 3)).find((t) => t >= 4 && t <= H - h - 4 && free(left, t, w, h)) : undefined;
+        if (y !== undefined) taken.push([left, y, w, h]);
         b.classList.toggle("here", i === sel.lane);
-        put(b, x, Math.min(py + Math.max(0, row) * (h + 3), low), shown);
+        put(b, left, y ?? 0, y !== undefined);
       });
     zones.forEach(([e, z], k) => {
-      const [x, y, depth] = screen(-repos.length * LW / 2 - 0.6, 0, z);
-      put(e, Math.max(4, x - zoneSizes[k] - 4), y - 10, repos.length && x > 0 && y > 8 && y < H - 16 && depth < 1);
+      const [x, y, depth] = screen(-repos.length * LW / 2 - 0.6, 0, z), left = Math.max(4, x - zoneSizes[k] - 4);
+      const shown = repos.length > 0 && x > 0 && y > 8 && y < H - 16 && depth < 1 && free(left, y - 10, zoneSizes[k], 18);
+      if (shown) taken.push([left, y - 10, zoneSizes[k], 18]);
+      put(e, left, y - 10, shown);
     });
   }
 
@@ -334,7 +436,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     const lane = places[sel.lane], p = lane && sel.plane >= 0 ? lane.at[sel.plane] : null;
     halo.visible = Boolean(lane);
     if (lane) {
-      const end = Math.min(lane.end, -26);
+      const end = Math.min(lane.end, HALL - 7);
       halo.position.set(X(sel.lane), 0.09, (11.5 + end) / 2);
       halo.scale.y = 11.5 - end;
     }
@@ -366,6 +468,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
       if (!on) goal = null;
       dirty = true;
     }
+    if (trips.length || leaving.length) travel(dt);
     if (moving) {
       // The white planes play the pace of the merges of the reading's window again, a quarter of an hour a second.
       repos.forEach((r, i) => {
@@ -385,13 +488,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
         dirty = true;
       }
       let blinks = false;
-      order.forEach(([i, j], k) => {
-        if (repos[i].prs[j].tests.state !== "running") return;
-        const [x, z] = places[i].at[j];
-        o.position.set(x, kinds[kindOf(repos[i].prs[j])].lamp, z); o.rotation.set(0, 0, 0); o.scale.setScalar(1.15 + 0.35 * Math.sin(now / 230)); o.updateMatrix();
-        lamps.setMatrixAt(k, o.matrix);
-        blinks = true;
-      });
+      if (!trips.length) lights.forEach((l, k) => { if (l.state === "run") { shine(k, null, 1.2 + 0.4 * Math.sin(now / 230)); blinks = true; } });
       if (blinks) { lamps.instanceMatrix.needsUpdate = true; dirty = true; }
     }
     if (dirty) { dirty = false; place(); renderer.render(scene, camera); writeSigns(); }
@@ -405,8 +502,13 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     pointer.set((e.clientX - box.left) / W * 2 - 1, 1 - (e.clientY - box.top) / H * 2);
     ray.setFromCamera(pointer, camera);
     const hit = ray.intersectObjects([...fleet.map((f) => f.mesh), lamps])[0];
-    if (hit) return (fleet.find((f) => f.mesh === hit.object)?.who ?? order)[hit.instanceId];
+    if (hit?.object === lamps) { const l = lights[hit.instanceId]; return [l.i, l.j]; }
+    if (hit) return fleet.find((f) => f.mesh === hit.object).who[hit.instanceId];
     const p = ray.ray.intersectPlane(ground, v);
+    if (p && p.z < field + SHED / 2) {
+      const k = Math.round((field - p.z) / SHED) * cols + Math.round(p.x / SHED + (Math.min(cols, sheds.length) - 1) / 2);
+      return sheds[k] && Math.abs(p.x - shedAt(k)[0]) < SHED / 2 ? { shed: k } : null;
+    }
     const lane = p && p.z < 12 && p.z > far ? Math.round(p.x / LW + (repos.length - 1) / 2) : -1;
     return lane >= 0 && lane < repos.length ? [lane, -1] : null;
   }
@@ -441,7 +543,7 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     const hit = under(e);
     canvas.classList.toggle("on", Boolean(hit));
     if (!hit || hit[1] < 0) { hover.hidden = true; return; }
-    hover.innerHTML = tip(repos[hit[0]], repos[hit[0]].prs[hit[1]]);
+    hover.innerHTML = hit.shed === undefined ? tip(repos[hit[0]], repos[hit[0]].prs[hit[1]]) : tip(sheds[hit.shed], null);
     hover.hidden = false;
     const box = stage.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
     hover.style.left = `${x + 320 > W ? Math.max(4, x - 314) : x + 16}px`;
@@ -453,7 +555,8 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
     canvas.classList.remove("drag");
     if (!was || !down || down.moved || e.type !== "pointerup") return;
     const hit = under(e);
-    if (hit) pick(hit[0], hit[1], hit[1] < 0); else pick(-1, -1, false);
+    if (hit?.shed !== undefined) { sel = { lane: -1, plane: -1 }; mark(); onQuiet(hit.shed); }
+    else if (hit) pick(hit[0], hit[1], hit[1] < 0); else pick(-1, -1, false);
   };
   canvas.addEventListener("pointerup", lift);
   canvas.addEventListener("pointercancel", lift);
@@ -503,12 +606,17 @@ export function airport(stage, { label, tip, onPick, describedBy = "" }) {
   window.requestAnimationFrame(frame);
 
   return {
-    /** A new reading. The camera stays where it was, and so does what was picked when it is still there. */
-    draw(d, picked) {
+    /** What to show. The camera stays where it was, and so does what was picked when it is still there. `live`: it is a
+     * new reading, so what changed since the last one is shown moving. */
+    draw(d, picked, live = false) {
+      const before = live && moving && was;
       repos = d.repos.map((r) => ({ ...r, prs: r.prs || [] }));
+      sheds = d.others || [];
       days = d.days || 2;
       stand();
       build();
+      if (before) changes(before);
+      remember();
       sel = picked;
       mark();
       resize();

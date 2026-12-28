@@ -291,14 +291,17 @@ function departures(d: Json | null): Json | null {
   return {
     ...pick(d, ["at", "days", "limits", "cost", "sizes"]),
     repos: rows(d.repos).map((r) => ({
-      ...pick(r, ["repo", "url", "state", "open", "read", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h"]),
+      ...pick(r, ["repo", "url", "state", "open", "read", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h", "private", "fork", "read_at"]),
+      merged: rows(r.merged).map((m) => Number(m.number)),
       why: Array.isArray(r.why) ? r.why.map(String) : [],
       prs: rows(r.prs).map((p) => ({
-        ...pick(p, ["number", "title", "opened_at", "state", "zone", "size", "lines", "by_tool", "files", "sure"]),
+        ...pick(p, ["number", "title", "opened_at", "state", "zone", "size", "lines", "by_tool", "files", "sure", "steps"]),
+        missing: Array.isArray(p.missing) ? p.missing.map(String) : null,
         meets: Array.isArray(p.meets) ? p.meets.map(Number) : [],
         tests: planeTests(p.tests),
       })),
     })),
+    others: rows(d.others).map((r) => pick(r, ["repo", "url", "private", "fork", "archived", "pushed_at", "open"])),
     errors: Array.isArray(d.errors) ? d.errors.map(String) : [],
   };
 }

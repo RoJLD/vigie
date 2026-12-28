@@ -27,6 +27,10 @@ DEFAULTS = {
     ],
     "status_names": {},             # {"ci/quick": "Suite courte"}: what a commit status is called on the page
     "not_tests": ["*review*"],      # commit statuses that say nothing of a test
+    # Which commit statuses a merge asks for, by repository (globs): {"me/app": {"quick": ["ci/quick"], "full": ["ci/full"]}}.
+    # A repository that names none: all its published tests together are its full ones.
+    "proof": {},
+    "review": ["review", "*/review"],   # the commit status that says this very commit was read again by someone
     # Files a tool writes: their lines say nothing of how much there is to read.
     "generated": ["*pnpm-lock.yaml", "*package-lock.json", "*yarn.lock", "*uv.lock", "*poetry.lock", "*_generated*",
                   "*.min.js", "*.min.css", "*.svg", "*.snap", "vendor/*", "*/vendor/*", "dist/*", "*/dist/*"],
@@ -92,14 +96,38 @@ def size_of(pr: dict, opts: dict) -> dict:
             "files": pr["changedFiles"], "sure": pr["changedFiles"] <= len(seen)}
 
 
-def zone_of(state: str, tests: str, tested: bool) -> str:
-    """Where a pull request stands. `state`: free, crossing, conflict or draft. `tested`: the repository's pull requests
-    do get tests, so one without any result still waits for them; elsewhere nothing holds it. Jobs that wait for a
-    machine are not in the hall of the tests: they are behind it."""
-    if state == "draft":
+def steps_of(rollup: dict | None, tests: str, repo: str, opts: dict) -> dict:
+    """The steps to the merge, each ok, bad, run, wait (for a machine) or none (nothing says it): {"quick", "full",
+    "review"}. `quick` is null where the repository has no quick suite of its own. A status belongs to one commit: a new
+    push starts from nothing, so a review of an older one never counts."""
+    said = [(x["context"], x["state"]) for x in ((rollup or {}).get("contexts") or {"nodes": []})["nodes"]
+            if x["__typename"] == "StatusContext"]
+
+    def step(globs: list[str]) -> str:
+        found = [s for c, s in said if any(fnmatch.fnmatch(c, g) for g in globs)]
+        return ("none" if not found else "bad" if any(s in ("FAILURE", "ERROR") for s in found)
+                else "ok" if all(s == "SUCCESS" for s in found) else "run")
+
+    asked = next((v for g, v in opts["proof"].items() if fnmatch.fnmatch(repo, g)), {})
+    whole = {"green": "ok", "red": "bad", "running": "run", "queued": "wait"}.get(tests, "none")
+    return {"quick": step(asked["quick"]) if asked.get("quick") else None,
+            "full": step(asked["full"]) if asked.get("full") else whole, "review": step(opts["review"])}
+
+
+def missing(state: str, tests: str, steps: dict) -> list[str]:
+    """What still holds a pull request, as codes; empty: every step to the merge is proven on its last commit."""
+    return [code for code, on in (("draft", state == "draft"), ("conflict", state == "conflict"), ("red", tests == "red"),
+                                  ("full", steps["full"] != "ok"), ("review", steps["review"] != "ok")) if on]
+
+
+def zone_of(tests: str, lacks: list[str]) -> str:
+    """Where a pull request stands, from what it lacks (`missing`). By the runway, only what is proven: its full tests
+    passed and its last commit was reviewed. A quick suite alone moves nothing. Jobs that wait for a machine are not in
+    the hall of the tests: they are behind it."""
+    if "draft" in lacks:
         return "parked"
     if tests == "running":
         return "control"
-    if state == "conflict" or tests in ("red", "queued") or tests == "none" and tested:
+    if set(lacks) - {"review"}:
         return "waiting"
-    return "ready"
+    return "review" if lacks else "ready"

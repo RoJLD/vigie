@@ -105,6 +105,18 @@ describe("app", () => {
     // a reading written before the pull requests were in it
     const before = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [{ repo: "me/app", url: "u", state: "ok", open: 9 }] } });
     expect(before.departures.repos[0].prs).toEqual([]);
+    expect(before.departures.others).toEqual([]);
+  });
+
+  it("names the repositories without a queue, says what is private, and what each pull request lacks", async () => {
+    const steps = { quick: "ok", full: "none", review: "none" };
+    const repo = { repo: "me/app", url: "u", state: "ok", open: 1, private: true, fork: false, seen: ["raw"], merged: [{ number: 7, commit: "abc" }], prs: [{ number: 3, steps, missing: ["full", "review"], zone: "waiting" }] };
+    const others = [{ repo: "me/old", url: "u", private: false, fork: true, archived: true, pushed_at: "x", open: 0, moved_at: "raw" }];
+    const { departures } = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [repo], others } });
+    expect(departures.repos[0]).toMatchObject({ private: true, fork: false, merged: [7] });
+    expect(departures.repos[0].prs[0]).toMatchObject({ steps, missing: ["full", "review"] });
+    expect(departures.others).toEqual([{ repo: "me/old", url: "u", private: false, fork: true, archived: true, pushed_at: "x", open: 0 }]);
+    expect(JSON.stringify(departures)).not.toContain("raw");
   });
 
   it("never lets the page or a proxy keep the readings", async () => {
