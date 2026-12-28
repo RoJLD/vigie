@@ -53,7 +53,7 @@ CALL_SECONDS = 60           # one call that lasts longer is given up: that repos
 SHARE = 1000                # points an hour the board may take when it is read again and again: a fifth of GitHub's 5,000
 
 OPEN = """totalCount pageInfo{hasNextPage endCursor}
-   nodes{number title isDraft mergeable createdAt headRefOid additions deletions changedFiles labels(first:10){nodes{name}}
+   nodes{number title isDraft mergeable createdAt headRefOid additions deletions changedFiles labels(first:100){totalCount nodes{name}}
     files(first:50){nodes{path additions deletions}}
     commits(last:1){nodes{commit{statusCheckRollup{contexts(first:50){totalCount nodes{__typename
      ... on CheckRun{name status conclusion} ... on StatusContext{context state description}}}}}}}}"""
