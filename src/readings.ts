@@ -174,7 +174,7 @@ function inventory(v: Json | null): Json | null {
     units: rows(v.units).map((u) => ({
       ...pick(u, ["id", "name", "on", "kind", "deployer", "exposure", "via", "stage"]),
       wanted: u.wanted && typeof u.wanted === "object" ? pick(u.wanted as Json, ["kind", "ref"]) : null,
-      running: u.running && typeof u.running === "object" ? pick(u.running as Json, ["state", "why", "behind", "read_hours_ago"]) : null,
+      running: u.running && typeof u.running === "object" ? pick(u.running as Json, ["state", "why", "behind", "read_hours_ago", "since", "was"]) : null,
     })),
     undeclared: rows(v.undeclared).map((u) => pick(u, ["name", "on", "state", "why"])),
     unread: rows(v.unread).map((u) => pick(u, ["what", "why"])),
