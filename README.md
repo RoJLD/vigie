@@ -106,6 +106,18 @@ of a provider a release changes, and which consumers call them. `collect/depende
 repository copies, a map of live uses, a registry's pairs, what a person declares) into one reading, which the
 Dépendances view draws: an overview, then one project at a time (`docs/collect/DEPENDENCIES.md`).
 
+`collect/sessions.py` also shows the lots: how many open pull requests each repository carries, whole and per zone of
+files, against the ceiling its owner wrote. Vigie holds no ceiling and counts no lot itself. The optional setting
+`sessions.lots` names a command, a list of words run with no shell, and the folder to run it from; it prints a JSON
+list of `{repo, read, whole: {cap, lots, pulls}, zones: [{name, cap, lots, pulls}]}`. A `cap` that is absent means no
+ceiling, so nothing is over; a `cap` that is there and is not a whole number is shown as a ceiling that could not be
+read, never as « no ceiling »; a repository with `read` false, or with no line that holds a count, is shown as
+unknown, never as under its ceiling. The command must exit 0 and print that list and nothing else: any other exit,
+even with the list printed, is a command that failed, which the page says. It has its own time limit
+(`sessions.lots_timeout`, 60 seconds), so that it never holds the sessions back. Its first word is looked up on the
+PATH of whoever runs the collector, which for a scheduled task may not be the terminal's: a whole path is safer there.
+Without the setting the block is not drawn.
+
 Not done yet: the Forgejo and GitLab adapters are written from their API documentation and have not run against a
 live server.
 

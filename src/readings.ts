@@ -131,6 +131,20 @@ function sessions(s: Json | null): Json | null {
     repos: rows(s.repos).map((r) => pick(r, ["repo", "sessions", "n", "prs", "over"])),
     shared: rows(s.shared).map((r) => pick(r, ["kind", "what", "sessions"])),
     queue: queue && pick(queue, ["total", "refusals"]),
+    lots: lots(s.lots),
+  };
+}
+
+// The lots of each repository against their ceiling, as the collector cut them: the page draws the counts, so the
+// numbers of the pull requests stop here. A reading written before the lots has none: `unset`, and nothing is drawn.
+function lots(l: unknown): Json {
+  const doc = l && typeof l === "object" && !Array.isArray(l) ? (l as Json) : null;
+  const state = doc && (doc.state === "read" || doc.state === "unread") ? doc.state : "unset";
+  return {
+    state,
+    repos: state === "read" && doc
+      ? rows(doc.repos).map((r) => ({ ...pick(r, ["repo", "read", "over"]), rows: rows(r.rows).map((x) => pick(x, ["name", "cap", "cap_state", "lots", "over"])) }))
+      : [],
   };
 }
 

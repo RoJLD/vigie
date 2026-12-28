@@ -63,6 +63,28 @@ describe("app", () => {
     expect((await read({ sessions: { at: "x", sessions: null, queue: null, errors: ["non lu"] } })).sessions.sessions).toBeNull();
   });
 
+  it("gives the lots to the page, cut down to what it draws", async () => {
+    const lots = {
+      state: "read",
+      repos: [
+        { repo: "me/app", read: true, over: 3, note: "kept out", rows: [{ name: "", cap: null, cap_state: "none", lots: 9, over: 0, pulls: [1, 2] }, { name: "entry", cap: 1, cap_state: "set", lots: 4, over: 3, pulls: [5] }] },
+        { repo: "me/dark", read: false, over: 0, rows: [] },
+      ],
+    };
+    const body = await read({ sessions: { at: "x", sessions: [], queue: null, lots } });
+    expect(body.sessions.lots).toEqual({
+      state: "read",
+      repos: [
+        { repo: "me/app", read: true, over: 3, rows: [{ name: "", cap: null, cap_state: "none", lots: 9, over: 0 }, { name: "entry", cap: 1, cap_state: "set", lots: 4, over: 3 }] },
+        { repo: "me/dark", read: false, over: 0, rows: [] },
+      ],
+    });
+    // a reading written before the lots, an unread one, and one of a shape nobody wrote
+    expect((await read({ sessions: { at: "x", sessions: [], queue: null } })).sessions.lots).toEqual({ state: "unset", repos: [] });
+    expect((await read({ sessions: { at: "x", sessions: [], queue: null, lots: { state: "unread", repos: [{ repo: "x" }] } } })).sessions.lots).toEqual({ state: "unread", repos: [] });
+    expect((await read({ sessions: { at: "x", sessions: [], queue: null, lots: { state: "weird", repos: 3 } } })).sessions.lots).toEqual({ state: "unset", repos: [] });
+  });
+
   it("gives the departures board, and none of what a reading holds beside it", async () => {
     const repo = { repo: "me/app", url: "u", state: "stuck", why: ["no_room"], open: 9, drafts: 1, conflicts: 0, crossing: 4, opened: 12, closed: 8, lead: { median: 56 }, tests: { wait: 20 }, tests_unread: "", empty_h: 9.7, files: ["secret/path"] };
     const body = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [repo] } });
