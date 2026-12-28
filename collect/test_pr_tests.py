@@ -31,7 +31,7 @@ class Jobs(unittest.TestCase):
 
     def test_jobs_that_only_wait_for_a_machine_are_not_tests_under_way(self):
         got = tests(job("tests (linux)", "QUEUED"), job("tests (windows)", "QUEUED"))
-        self.assertEqual((got["state"], pt.zone_of("free", got["state"], True)), ("queued", "waiting"))
+        self.assertEqual((got["state"], pt.zone_of(got["state"], ["full", "review"])), ("queued", "waiting"))
         self.assertEqual(tests(job("lint"), job("tests (linux)", "QUEUED"))["state"], "queued")     # the rest waits
         self.assertEqual(tests(job("tests (linux)", "QUEUED"), job("lint", "IN_PROGRESS"))["state"], "running")
         self.assertEqual(tests(job("tests (linux)", "QUEUED"), status("ci/local", "PENDING"))["state"], "running")
@@ -93,14 +93,33 @@ class Sizes(unittest.TestCase):
 
 class Zones(unittest.TestCase):
     def test_where_a_pull_request_stands(self):
-        self.assertEqual(pt.zone_of("draft", "running", True), "parked")
-        self.assertEqual(pt.zone_of("free", "running", True), "control")
-        self.assertEqual(pt.zone_of("conflict", "green", True), "waiting")
-        self.assertEqual(pt.zone_of("free", "red", True), "waiting")
-        self.assertEqual(pt.zone_of("free", "none", True), "waiting")
-        self.assertEqual(pt.zone_of("free", "none", False), "ready")
-        self.assertEqual(pt.zone_of("crossing", "green", True), "ready")
-        self.assertEqual(pt.zone_of("free", "refused", True), "ready")
+        def zone(state, checks, **opts):
+            opts = {**pt.DEFAULTS, **opts}
+            rollup = {"contexts": {"totalCount": len(checks), "nodes": checks}}
+            state_of = pt.tests_of(rollup, opts)["state"]
+            return pt.zone_of(state_of, pt.missing(state, state_of, pt.steps_of(rollup, state_of, "me/app", opts)))
+
+        full, read = status("ci/full", "SUCCESS"), status("review", "SUCCESS")
+        self.assertEqual(zone("draft", [full, read]), "parked")
+        self.assertEqual(zone("free", [status("ci/full", "PENDING")]), "control")
+        self.assertEqual(zone("conflict", [full, read]), "waiting")
+        self.assertEqual(zone("free", [status("ci/full", "FAILURE"), read]), "waiting")
+        self.assertEqual(zone("free", []), "waiting")
+        self.assertEqual(zone("free", [read]), "waiting")               # read again, and no test says it works
+        self.assertEqual(zone("crossing", [full]), "review")
+        self.assertEqual(zone("free", [full, status("review", "FAILURE")]), "review")
+        self.assertEqual(zone("crossing", [full, read]), "ready")
+        # a quick suite is not the proof the repository asks for
+        proof = {"me/*": {"quick": ["ci/quick"], "full": ["ci/full"]}}
+        self.assertEqual(zone("free", [status("ci/quick", "SUCCESS"), read], proof=proof), "waiting")
+        self.assertEqual(zone("free", [status("ci/quick", "SUCCESS"), full, read], proof=proof), "ready")
+
+    def test_the_steps_say_what_is_proven_and_what_nobody_said(self):
+        opts = {**pt.DEFAULTS, "proof": {"me/app": {"quick": ["ci/quick"], "full": ["ci/full"]}}}
+        rollup = {"contexts": {"totalCount": 2, "nodes": [status("ci/quick", "SUCCESS"), status("review", "PENDING")]}}
+        self.assertEqual(pt.steps_of(rollup, "green", "me/app", opts), {"quick": "ok", "full": "none", "review": "run"})
+        self.assertEqual(pt.steps_of(rollup, "green", "me/other", opts), {"quick": None, "full": "ok", "review": "run"})
+        self.assertEqual(pt.steps_of(None, "refused", "me/other", opts), {"quick": None, "full": "none", "review": "none"})
 
 
 if __name__ == "__main__":

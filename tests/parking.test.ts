@@ -1,11 +1,26 @@
 import { describe, expect, it } from "vitest";
 
 // The page's own module, plain JavaScript: read as the browser reads it.
-const { park } = (await import(new URL("../web/parking.js", import.meta.url).href)) as {
+const { banks, park } = (await import(new URL("../web/parking.js", import.meta.url).href)) as {
   park: (list: { index: number; long: number; row?: boolean }[], from: number, room?: number) => { at: [number, number, number][]; end: number };
+  banks: (ends: number[]) => { per: number; base: number[]; deep: number[] };
 };
 const small = (index: number) => ({ index, long: 1.15 });
 const giant = (index: number) => ({ index, long: 3.4, row: true });
+
+describe("the rows of lanes", () => {
+  it("keeps two dozen side by side, and one alone or none", () => {
+    expect(banks(Array.from({ length: 24 }, () => -43))).toEqual({ per: 24, base: [0], deep: [-43] });
+    expect(banks([]).per).toBe(1);
+  });
+
+  it("puts sixty in three rows that never touch, each as deep as its longest lane", () => {
+    const { per, base, deep } = banks(Array.from({ length: 59 }, (_, i) => (i ? -43 : -90)));
+    expect([per, base.length]).toEqual([20, 3]);
+    expect(deep).toEqual([-90, -43, -43]);
+    base.slice(1).forEach((z, b) => expect(z + 12).toBeLessThan((base[b] ?? 0) + (deep[b] ?? 0)));
+  });
+});
 
 describe("the parking", () => {
   it("puts the planes two by two, away from the runway", () => {

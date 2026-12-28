@@ -4,7 +4,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import { health } from "./health.ts";
-import { bottlenecksFile, readingsDir, readings, unitsSetting, type UnitsSetting } from "./readings.ts";
+import { mergeFolder, Merges } from "./merges.ts";
+import { bottlenecksFile, headsOf, readingsDir, readings, unitsSetting, type UnitsSetting } from "./readings.ts";
 import { refreshSetting, type Refresh } from "./refresh.ts";
 import { consoleAddress, waiting } from "./waiting.ts";
 
@@ -20,6 +21,8 @@ export interface AppOptions {
   bottlenecks?: string | null;
   // Reads the departures board again when it is old. Without it: what refreshSetting says for this app's folder.
   refresh?: Refresh;
+  // The folder where merges are asked for. Without it: what mergeFolder says for this app's folder; null: none.
+  merges?: string | null;
 }
 
 // This app's folder: this file is src/app.ts when run from the sources, and dist/server.js once bundled; both are one
@@ -32,6 +35,7 @@ export function createApp(options: AppOptions = {}): Hono {
   const ranking = options.bottlenecks === undefined ? bottlenecksFile(ROOT) : options.bottlenecks;
   const refresh = options.refresh ?? refreshSetting(ROOT, dir);
   const consoleAt = options.console ?? consoleAddress(ROOT);
+  const merges = new Merges({ folder: options.merges === undefined ? mergeFolder(ROOT) : options.merges, heads: () => headsOf(dir) });
   const app = new Hono();
   app.get("/api/health", (c) => c.json(health()));
   // How many things wait for the owner, asked of the Console, and where its list is. Apart from the readings, so that a
@@ -50,6 +54,30 @@ export function createApp(options: AppOptions = {}): Hono {
   app.post("/api/departures/refresh", (c) => {
     c.header("Cache-Control", "no-store");
     return c.json({ state: refresh() });
+  });
+  // The merges asked for from this machine's page (merges.ts): written for another tool, never done here.
+  app.get("/api/merges", (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json(merges.state(merges.mine(c.req.header("host"), c.req.header("origin"))));
+  });
+  app.use("/api/merges/*", async (c, next) => {
+    c.header("Cache-Control", "no-store");
+    if (c.req.method === "GET") return next();
+    if (!merges.allowed(c.req.header("host"), c.req.header("origin"), c.req.header("x-vigie-token"))) return c.json({ error: "refused" }, 403);
+    return next();
+  });
+  const sent = (request: { json: () => Promise<unknown> }) => request.json().catch(() => null);
+  app.post("/api/merges", async (c) => {
+    const { status, body } = merges.ask(await sent(c.req));
+    return c.json(body, status);
+  });
+  app.post("/api/merges/:id/confirm", async (c) => {
+    const { status, body } = merges.confirm(c.req.param("id"), ((await sent(c.req)) as { digest?: unknown } | null)?.digest);
+    return c.json(body, status);
+  });
+  app.post("/api/merges/:id/stop", (c) => {
+    const { status, body } = merges.stop(c.req.param("id"));
+    return c.json(body, status);
   });
   return app;
 }
