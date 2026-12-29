@@ -19,6 +19,7 @@ const UNANSWERED = 30 * 60e3; // a request without a preview for this long no lo
 const ID = /^[0-9]{14}-[0-9a-f]{8}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 const HEAD = /^[0-9a-f]{40}$/;
+const commit = (v: unknown): string => (typeof v === "string" && HEAD.test(v) ? v : "");
 const HERE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 
 // This machine's setting: the folder, or true for the usual one. Anything else: no merge can be asked.
@@ -110,6 +111,7 @@ export class Merges {
     const over = preview ? !(this.now() < Date.parse(text(preview.expires_at))) : false;
     const lines = (from: Json | null) => list(from?.prs).map((p) => ({
       repo: text(p.repo), number: Number(p.number), order: Number(p.order) || 0, verdict: text(p.verdict), state: text(p.state), why_code: text(p.why_code), why: text(p.why),
+      main_judged: commit(p.main_judged), main_merged_into: commit(p.main_merged_into),
     }));
     const state = result ? (text(result.state) || "running") : stopped && !confirmed ? "cancelled" : confirmed ? "confirmed" : !preview ? "asked" : over ? "expired" : "preview";
     // Nobody at work: nothing has answered for a while, and the other tool's lock is not there either.

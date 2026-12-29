@@ -111,7 +111,55 @@ describe("asking for merges", () => {
     expect(merges.current()).toMatchObject({ state: "preview", enabled: false, digest: "d1", prs: [{ number: 1, verdict: "would_merge" }] });
     expect(JSON.stringify(merges.current())).not.toContain("n1");
     put(id, "result", { state: "stopped", why: "not enabled", prs: [{ repo: "me/app", number: 1, state: "held", why_code: "not_enabled", why: "x" }] });
+    put(id, "result", { state: "done", prs: [{ repo: "me/app", number: 1, state: "merged", why_code: "main_moved_at_merge", main_judged: HEAD, main_merged_into: "<b>not a commit" }] });
+    expect(merges.current()).toMatchObject({ prs: [{ state: "merged", why_code: "main_moved_at_merge", main_judged: HEAD, main_merged_into: "" }] });
+    put(id, "result", { state: "stopped", why: "not enabled", prs: [{ repo: "me/app", number: 1, state: "held", why_code: "not_enabled", why: "x" }] });
     expect(merges.current()).toMatchObject({ state: "stopped", why: "not enabled", prs: [{ state: "held", why_code: "not_enabled" }] });
+  });
+});
+
+describe("what the page says of each one", () => {
+  const A = "a".repeat(40), B = "b".repeat(40);
+  type Row = { state?: string; why_code?: string; main_judged?: string; main_merged_into?: string };
+  const load = async () => (await import(new URL("../web/merges.js", import.meta.url).href)) as { reason: (p: Row) => string; outcome: (p: Row) => [string, string, string] };
+
+  it.each([
+    ["prototype", "elle porte l’étiquette « prototype » : elle n’est jamais fusionnée"],
+    ["labels_unread", "ses étiquettes n’ont pas pu être lues, c’est peut-être un prototype"],
+    ["carries_prototype", "elle contient des commits d’une PR prototype encore ouverte"],
+    ["prototypes_unread", "les prototypes ouverts n’ont pas pu être lus, elle en contient peut-être un"],
+    ["main_moved", "la version principale a bougé à chaque vérification : redemande"],
+    ["main_unread", "la version principale n’a pas pu être lue juste avant la fusion : redemande"],
+  ])("puts %s into words, in the preview and after", async (why_code, words) => {
+    const { reason, outcome } = await load();
+    expect(reason({ why_code })).toBe(words);
+    expect(outcome({ state: "held", why_code })).toEqual(["–", "none", `retenue, ${words}`]);
+  });
+
+  it("says that one merged on a newer main is merged, on which one, and that somebody has to look", async () => {
+    const { outcome } = await load();
+    expect(outcome({ state: "merged", why_code: "main_moved_at_merge", main_judged: A, main_merged_into: B })).toEqual(["▲", "queued",
+      "fusionnée, mais sur une version principale plus récente que celle vérifiée (vérifiée sur aaaaaaaa, fusionnée sur bbbbbbbb) : à contrôler"]);
+  });
+
+  it("does not say newer when what it landed on could not be read", async () => {
+    const { outcome } = await load();
+    const words = "fusionnée, mais la version principale où elle est arrivée n’a pas pu être relue : à contrôler";
+    expect(outcome({ state: "merged", why_code: "main_moved_at_merge", main_judged: A, main_merged_into: "" })[2]).toBe(words);
+    expect(outcome({ state: "merged", why_code: "main_at_merge_unread", main_judged: A })[2]).toBe(words);
+  });
+
+  it("never says held of a merged one, whatever the code, and escapes the code", async () => {
+    const { outcome, reason } = await load();
+    for (const why_code of ["brand_new", "not_read", "main_moved", "<b>", "toString"]) {
+      const [, tone, words] = outcome({ state: "merged", why_code });
+      expect(words).toMatch(/^fusionnée, .*à contrôler$/);
+      expect(words).not.toMatch(/retenue|<b>/);
+      expect(tone).toBe("queued");
+    }
+    expect(outcome({ state: "merged", why_code: "" })).toEqual(["✓", "green", "fusionnée"]);
+    expect(outcome({ state: "held", why_code: "brand_new" })[2]).toBe("retenue, raison que cette page ne connaît pas (code brand_new)");
+    expect(reason({ why_code: "" })).toBe("sans raison donnée");
   });
 });
 

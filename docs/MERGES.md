@@ -37,6 +37,9 @@ result, which the other tool writes again after each pull request.
   nothing has answered after 10 seconds and its `.lock` is not in the folder, the page says that it does not seem to be
   open. The request waits.
 - `why_code` is put into words by the page; one it does not know is shown as it is, with a neutral text.
+- A merged row may carry a code too. It is then said to be merged, in amber, and to be looked at: `main_moved_at_merge`,
+  when it landed on another main than the one it was checked against (`main_judged` and `main_merged_into`, two commits;
+  the second is empty when it could not be read), or any other code. No code ever makes a merged row read as held.
 
 ## What keeps another page, or a slip, from merging
 
