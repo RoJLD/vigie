@@ -47,7 +47,8 @@ pnpm test; pnpm typecheck; pnpm lint
 Set up before 2026-12-29, from another address of the kit? Once: `node tools/app.mjs stop`, `git pull`,
 `node setup.mjs --apply`. Then `node tools/app.mjs update` works as before.
 
-Started without the hub, the app asks GitHub for a new version when it starts, then once a day. It takes nothing by itself.
+Started without the hub, the app asks GitHub for a new version when it starts, then once a day. It takes nothing by itself:
+its page says what is new, with a button, « Mettre à jour et relancer », on that computer.
 
 ## Where the readings come from
 
