@@ -664,3 +664,7 @@ import("/kit/push.js")
 // An app that uses an AI lets its owner choose who provides it the same way: createAiChoice on the server
 // (vendor/hub-web-kit/README.md, « The choice of a provider »), then mountAiChoice("#ai") from /kit/ai-choice.js here.
 import("/kit/alerts.js").then(({ mountAlerts }) => mountAlerts("#alerts")).catch(() => undefined);
+
+// A version that is out (the kit's ADR-2026-12-26-kit-update-notice): a band at the top, its news, « Mettre à jour et relancer ».
+// The kit's server looks for it; nothing shows when the hub opens the app.
+import("/kit/update.js").then(({ mountUpdate }) => mountUpdate({ app: "Vigie" })).catch(() => undefined);
