@@ -33,17 +33,21 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 **The collectors alone**, with Python 3.12 and nothing else to install: they write the readings and one standalone
 page per reading (`data/readings/index.html` for the pull requests). See « The collectors » below.
 
-**The app**, with its views, its look and its installation on a computer. Its page and server are built on a kit
-that is not published: this repository holds the app's own code (`src/`, `web/`, `collect/`) and names the kit it
-takes (`kit.json`), never the kit's files (`.gitignore`'s block). So today the app installs only where that kit can be
-reached:
+**The app**, with its views, its look and its installation on a computer. Its page and server are built on
+a public kit, [app-kit](https://github.com/RoJLD/app-kit): this repository holds the app's own code (`src/`, `web/`,
+`collect/`) and names the kit it takes (`kit.json`), never the kit's files (`.gitignore`'s block). With Node 24, pnpm and git:
 
 ```powershell
-node setup.mjs --kit <the kit's folder or git address>            # the plan
-node setup.mjs --kit <the kit's folder or git address> --apply    # lays the kit out of git, installs, builds
-node tools/app.mjs open                                           # http://127.0.0.1:8940/
+node setup.mjs                    # the plan
+node setup.mjs --apply            # lays the kit out of git, installs, builds
+node tools/app.mjs open           # http://127.0.0.1:8940/
 pnpm test; pnpm typecheck; pnpm lint
 ```
+
+Set up before 2026-12-29, from another address of the kit? Once: `node tools/app.mjs stop`, `git pull`,
+`node setup.mjs --apply`. Then `node tools/app.mjs update` works as before.
+
+Started without the hub, the app asks GitHub for a new version when it starts, then once a day. It takes nothing by itself.
 
 ## Where the readings come from
 
