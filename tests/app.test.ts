@@ -6,6 +6,9 @@ import { createApp } from "../src/app.ts";
 import { bottlenecksFile, readingsDir, unitsSetting } from "../src/readings.ts";
 import { CONSOLE, consoleAddress, waiting } from "../src/waiting.ts";
 
+// A whole path on this system: Windows, macOS and Linux do not write one the same way.
+const ELSEWHERE = join(tmpdir(), "elsewhere", "report.json");
+
 // Made-up readings: no real repository, account or host is ever written in this repo.
 function folder(files: Record<string, unknown>): string {
   const dir = mkdtempSync(join(tmpdir(), "vigie-"));
@@ -47,9 +50,9 @@ describe("app", () => {
       at: "x", machine: "laptop", states: [["alone", "Seul"]], limits: { cpu: 85, mem: 90 }, counts: { alone: 1 }, errors: [],
       now: { at: "x", cpu: 50, mem: 60, free_mb: 100, processes: 9, families: [{ name: "browser", count: 2, cpu: 1, ram_mb: 30, session: "local_1234" }] },
       history: { n: 1, cpu_median: 50, hours: [{ until: "x", n: 1, cpu: 50, mem: 60, raw: "no" }] },
-      runs: [{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40, cmd: "run /home/someone/private" }],
+      runs: [{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40, cmd: "run /home/someone/private" }], // personal:allow, an invented name
     };
-    const extensions = [{ name: "Browser", copies: 2, processes: 4, ram_mb: 75, state: "used", calls: 4, last: "2026-01-09", cmd: "run /home/someone" }];
+    const extensions = [{ name: "Browser", copies: 2, processes: 4, ram_mb: 75, state: "used", calls: 4, last: "2026-01-09", cmd: "run /home/someone" }]; // personal:allow, an invented name
     const body = await read({ machine: { ...machine, extensions } });
     expect(body.machine.extensions[0].copies).toBe(2);
     expect(JSON.stringify(body)).not.toMatch(/someone|local_1234|raw/);
@@ -209,11 +212,11 @@ describe("app", () => {
   it("finds where that reading is from the environment, then from data/vigie.json", () => {
     const root = mkdtempSync(join(tmpdir(), "vigie-root-"));
     expect(unitsSetting(root, {})).toBeNull();
-    expect(unitsSetting(root, { VIGIE_UNITS: "D:/hub/units.json" })).toEqual({ file: "D:/hub/units.json", maxHours: 6 });
+    expect(unitsSetting(root, { VIGIE_UNITS: ELSEWHERE })).toEqual({ file: ELSEWHERE, maxHours: 6 });
   });
 
   it("shows the ranking another tool wrote, cut down, and tells none set from one it cannot read", async () => {
-    const seen = { key: "a:b", family: "projects", title: "Slow build", measure: "50 min", value: 50, lost_h: 2, goal: null, goal_name: "Ship", item: null, item_status: null, remedy: "Cache it", path: "/home/someone" };
+    const seen = { key: "a:b", family: "projects", title: "Slow build", measure: "50 min", value: 50, lost_h: 2, goal: null, goal_name: "Ship", item: null, item_status: null, remedy: "Cache it", path: "/home/someone" }; // personal:allow, an invented name
     const dir = folder({
       ranking: { v: 1, at: "2026-01-10T06:00:00Z", host: "laptop", window_days: 7, kept: [seen, { ...seen, key: "c", goal: "ms-ship" }], others: [{ ...seen, aside: true }],
         coverage: [{ project: "app", speed: ["CI"], prs: 3 }, { project: "site", speed: [], prs: null }], unread: { Cost: "partial ledger" } },
@@ -240,7 +243,7 @@ describe("app", () => {
     mkdirSync(join(root, "data"));
     writeFileSync(join(root, "data", "vigie.json"), JSON.stringify({ bottlenecks: "data/ranking.json" }));
     expect(bottlenecksFile(root, {})).toBe(join(root, "data/ranking.json"));
-    expect(bottlenecksFile(root, { VIGIE_BOTTLENECKS: "D:/tool/report.json" })).toBe("D:/tool/report.json");
+    expect(bottlenecksFile(root, { VIGIE_BOTTLENECKS: ELSEWHERE })).toBe(ELSEWHERE);
   });
 
   it("says what the last collection failed to read", async () => {
