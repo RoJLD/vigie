@@ -116,11 +116,13 @@ def steps_of(rollup: dict | None, tests: str, repo: str, opts: dict) -> dict:
 
 
 def is_prototype(pr: dict, opts: dict) -> bool:
-    """Said by a label, by nothing else: a title or a branch is not guessed. A list of labels that did not come whole
-    counts as one, since the label may be in what is missing: it is then not offered for merging."""
-    labels = pr.get("labels") or {}
-    names = [x["name"].lower() for x in labels.get("nodes") or []]
-    return labels.get("totalCount", 0) > len(names) or any(fnmatch.fnmatch(n, g.lower()) for n in names for g in opts["prototype"])
+    """Said by a label, by nothing else: a title or a branch is not guessed. Labels that were not read, or not all of
+    them, count as one, since the label may be in what is missing: it is then not offered for merging."""
+    labels = pr.get("labels")
+    if not isinstance(labels, dict) or type(labels.get("totalCount")) is not int:
+        return True
+    names = [x["name"].lower() for x in labels.get("nodes") or [] if isinstance(x, dict) and isinstance(x.get("name"), str)]
+    return labels["totalCount"] > len(names) or any(fnmatch.fnmatch(n, g.lower()) for n in names for g in opts["prototype"])
 
 
 def missing(state: str, tests: str, steps: dict, prototype: bool = False) -> list[str]:

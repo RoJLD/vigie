@@ -41,7 +41,8 @@ repository may set such a status: it says that somebody wrote it, no more. A rev
 
 **A prototype** is a pull request someone gave the label `prototype` (`gh label create prototype` once per repository):
 neither its title nor its branch is guessed. Its plane is unpainted and has no mast; it crosses nobody, and the page
-never offers it for merging.
+never offers it for merging. Labels that were not read, or not all of them, count as the label: what is not known is
+not offered either.
 
 **The runway says whose it is**: two white lines for a public repository, a fence for a private one, two ends for a fork.
 The sign and the table say it in words. The hangars at the far end are the repositories without an open pull request.

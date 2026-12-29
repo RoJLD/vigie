@@ -306,9 +306,10 @@ function departures(d: Json | null): Json | null {
   };
 }
 
-// The pull requests of the last board, "owner/name#7" to the commit it showed; a prototype is not one that can be merged.
+// The pull requests of the last board, "owner/name#7" to the commit it showed. Only those said not to be a
+// prototype can be merged: a reading that does not say it, an older one, offers none.
 export function headsOf(dir: string): Map<string, string> {
-  return new Map(rows(load(join(dir, "departures.json"))?.repos).flatMap((r) => rows(r.prs).filter((p) => p.prototype !== true).map((p) => [`${String(r.repo)}#${Number(p.number)}`, String(p.head ?? "")] as [string, string])));
+  return new Map(rows(load(join(dir, "departures.json"))?.repos).flatMap((r) => rows(r.prs).filter((p) => p.prototype === false).map((p) => [`${String(r.repo)}#${Number(p.number)}`, String(p.head ?? "")] as [string, string])));
 }
 
 export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now(), ranking: string | null = null): Json {

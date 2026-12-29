@@ -116,15 +116,19 @@ class Zones(unittest.TestCase):
 
     def test_a_prototype_is_said_by_its_label_and_stands_apart_whatever_its_tests(self):
         def pr(*names):
-            return {"title": "A prototype of the door", "labels": {"nodes": [{"name": n} for n in names]}}
+            return {"title": "A prototype of the door", "labels": {"totalCount": len(names), "nodes": [{"name": n} for n in names]}}
         self.assertTrue(pt.is_prototype(pr("ui", "Prototype"), pt.DEFAULTS))
         self.assertFalse(pt.is_prototype(pr("ui"), pt.DEFAULTS))        # a title is not guessed
-        self.assertFalse(pt.is_prototype({"labels": None}, pt.DEFAULTS))
+        self.assertFalse(pt.is_prototype(pr(), pt.DEFAULTS))            # read, and there is none
         self.assertTrue(pt.is_prototype(pr("kind/mock-up"), {**pt.DEFAULTS, "prototype": ["*/mock*"]}))
         many = [{"name": f"l{n}"} for n in range(12)]
         self.assertTrue(pt.is_prototype({"labels": {"totalCount": 13, "nodes": [*many, {"name": "prototype"}]}}, pt.DEFAULTS))
         self.assertFalse(pt.is_prototype({"labels": {"totalCount": 12, "nodes": many}}, pt.DEFAULTS))
         self.assertTrue(pt.is_prototype({"labels": {"totalCount": 13, "nodes": many}}, pt.DEFAULTS))    # one was not read
+        for unread in ({}, {"labels": None}, {"labels": {}}, {"labels": {"nodes": []}}, {"labels": {"totalCount": None, "nodes": []}},
+                       {"labels": {"totalCount": 1, "nodes": None}}, {"labels": {"totalCount": 1, "nodes": [None]}},
+                       {"labels": {"totalCount": 1, "nodes": [{"name": None}]}}):
+            self.assertTrue(pt.is_prototype(unread, pt.DEFAULTS), unread)
         done = {"quick": None, "full": "ok", "review": "ok"}
         self.assertEqual(pt.zone_of("green", pt.missing("free", "green", done, True)), "prototype")
         self.assertEqual(pt.zone_of("running", pt.missing("draft", "running", done, True)), "prototype")

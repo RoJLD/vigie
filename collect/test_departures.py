@@ -32,7 +32,7 @@ def opened(n, files, draft=False, mergeable="MERGEABLE", check=None):
     rollup = {"contexts": {"totalCount": 1, "nodes": [{"__typename": "CheckRun", "name": "tests", "status": check,
                                                       "conclusion": "SUCCESS" if check == "COMPLETED" else None}]}} if check else None
     return {"number": n, "title": f"Change {n}", "isDraft": draft, "mergeable": mergeable, "createdAt": at(0),
-            "additions": 10 * len(files), "deletions": 0, "changedFiles": len(files),
+            "additions": 10 * len(files), "deletions": 0, "changedFiles": len(files), "labels": {"totalCount": 0, "nodes": []},
             "files": {"nodes": [{"path": f, "additions": 10, "deletions": 0} for f in files]}, "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}
 
 
@@ -95,7 +95,7 @@ class Planes(unittest.TestCase):
         self.assertEqual(row(answer(merged_=[one, old]))["merged"], [{"number": 7, "commit": "abc", "minutes": 8.0}])
 
     def test_a_prototype_crosses_nobody(self):
-        proto = {**opened(2, ["a"]), "labels": {"nodes": [{"name": "prototype"}]}}
+        proto = {**opened(2, ["a"]), "labels": {"totalCount": 1, "nodes": [{"name": "prototype"}]}}
         got = row(answer([opened(1, ["a"]), proto]))
         self.assertEqual([(p["number"], p["prototype"], p["meets"], p["zone"]) for p in got["prs"]], [(1, False, [], "waiting"), (2, True, [], "prototype")])
 
