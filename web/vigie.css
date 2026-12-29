@@ -240,3 +240,16 @@ tr.arrmoved td:first-child { box-shadow: inset 3px 0 0 var(--accent, var(--ink))
 .arrwhen { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
 details.arrrest { margin-top: 8px; }
 details.arrrest summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }
+
+/* the tokens: words more than figures, so read from the left; on a phone, one block per token */
+#tokgrid, #accgrid { width: 100%; }
+#tokgrid :is(th, td), #accgrid :is(th, td) { text-align: left; white-space: normal; vertical-align: top; }
+#tokgrid td:nth-child(2) { max-width: 20rem; overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  #tokgrid :is(tbody, tr, td), #accgrid :is(tbody, tr, td) { display: block; border: 0; }
+  :is(#tokgrid, #accgrid) tr:first-child { display: none; }
+  :is(#tokgrid, #accgrid) tr { padding: 10px 0; border-bottom: 1px solid var(--line, currentColor); }
+  :is(#tokgrid, #accgrid) td { padding: 2px 0; max-width: none; }
+  :is(#tokgrid, #accgrid) td[data-l]::before { content: attr(data-l) " : "; opacity: .7; }
+  :is(#tokgrid, #accgrid) td .meta { display: inline; margin-left: 6px; }
+}

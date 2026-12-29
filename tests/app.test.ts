@@ -42,7 +42,7 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine", "departures"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "tokens", "inventory", "machine", "departures"]);
   });
 
   it("gives the machine's load and its test runs, never a command line", async () => {
@@ -59,6 +59,14 @@ describe("app", () => {
     expect(body.machine.runs).toEqual([{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40 }]);
     expect(body.machine.now.families[0].name).toBe("browser");
     expect((await read({ machine: { at: "x", now: null, history: null, runs: null, errors: ["non lu"] } })).machine.runs).toBeNull();
+  });
+
+  it("gives the tokens by name and state, and nothing else a reading would hold", async () => {
+    const secret = { repo: "me/app", url: "u", environment: "review", name: "MODEL_TOKEN", set_at: "x", state: "refused", why: "w", try: { at: "x", refused: true, log: "a line" }, value: "a value" };
+    const body = await read({ tokens: { at: "x", states: [], counts: { refused: 1 }, secrets: [secret], accesses: [{ id: "model-ci", state: "ok", purpose: "free text" }], unread: [], errors: [] } });
+    expect(body.tokens.secrets[0].try.refused).toBe(true);
+    expect(body.tokens.accesses[0].id).toBe("model-ci");
+    expect(JSON.stringify(body)).not.toMatch(/a line|a value|free text/);
   });
 
   it("gives the sessions cut down, without a session's ids, and of the queue its counts alone", async () => {

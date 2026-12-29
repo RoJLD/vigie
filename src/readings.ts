@@ -19,7 +19,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine", "departures"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "tokens", "inventory", "machine", "departures"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -145,6 +145,21 @@ function lots(l: unknown): Json {
     repos: state === "read" && doc
       ? rows(doc.repos).map((r) => ({ ...pick(r, ["repo", "read", "over"]), rows: rows(r.rows).map((x) => pick(x, ["name", "cap", "cap_state", "lots", "over"])) }))
       : [],
+  };
+}
+
+// The deposited secrets by name, and the accesses' ends: no value exists in the reading, and only these fields go on.
+function tokens(t: Json | null): Json | null {
+  if (!t) return null;
+  return {
+    ...pick(t, ["at", "states", "counts", "soon_days", "accesses_set"]),
+    secrets: rows(t.secrets).map((s) => ({
+      ...pick(s, ["repo", "url", "environment", "name", "set_at", "state", "why", "access", "ends", "days", "renew"]),
+      try: s.try && typeof s.try === "object" ? pick(s.try as Json, ["at", "workflow", "url", "refused", "conclusion"]) : null,
+    })),
+    accesses: rows(t.accesses).map((a) => pick(a, ["id", "service", "machine", "ends", "days", "state", "renew", "deposits"])),
+    unread: rows(t.unread).map((u) => pick(u, ["what", "why"])),
+    errors: Array.isArray(t.errors) ? t.errors.map(String) : [],
   };
 }
 
@@ -332,6 +347,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     sessions: sessions(raw.sessions),
     dependencies: dependencies(raw.dependencies),
     engine: raw.engine && pick(raw.engine, ["at", "repo", "branch", "days", "guards", "main", "errors"]),
+    tokens: tokens(raw.tokens),
     inventory: inventory(raw.inventory),
     machine: machine(raw.machine),
     bottlenecks: bottlenecks(ranking),
