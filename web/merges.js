@@ -23,6 +23,9 @@ const REFUSED = {
 const STATE = { waiting: ["◌", "queued", "attend son tour"], checking: ["◐", "running", "vérification en cours"], merged: ["✓", "green", "fusionnée"], held: ["–", "none", "retenue"], failed: ["✕", "red", "échec"] };
 const OPEN = ["asked", "preview", "confirmed", "running"];
 
+/** What may be picked. Only a pull request said not to be a prototype: one the reading says nothing of is not offered. */
+export const mergeable = (p) => typeof p.head === "string" && p.head.length === 40 && p.state !== "draft" && p.prototype === false;
+
 /**
  * short(repo): its short name. find(repo, number): the pull request of the last reading, or undefined. onChange(): what is
  * picked has changed. onMerged(repo, number): one has just been merged.
@@ -127,7 +130,7 @@ export function mergeDesk({ short, find, onChange, onMerged }) {
   setInterval(() => { if (on && !document.hidden && current && OPEN.includes(current.state)) look(); }, 3000);
   look();
 
-  const can = (p) => on && typeof p.head === "string" && p.head.length === 40 && p.state !== "draft";
+  const can = (p) => on && mergeable(p);
   return {
     on: () => on,
     can,

@@ -32,7 +32,7 @@ def opened(n, files, draft=False, mergeable="MERGEABLE", check=None):
     rollup = {"contexts": {"totalCount": 1, "nodes": [{"__typename": "CheckRun", "name": "tests", "status": check,
                                                       "conclusion": "SUCCESS" if check == "COMPLETED" else None}]}} if check else None
     return {"number": n, "title": f"Change {n}", "isDraft": draft, "mergeable": mergeable, "createdAt": at(0),
-            "additions": 10 * len(files), "deletions": 0, "changedFiles": len(files),
+            "additions": 10 * len(files), "deletions": 0, "changedFiles": len(files), "labels": {"totalCount": 0, "nodes": []},
             "files": {"nodes": [{"path": f, "additions": 10, "deletions": 0} for f in files]}, "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}
 
 
@@ -87,6 +87,17 @@ class Planes(unittest.TestCase):
     def test_a_pull_request_says_how_big_it_is(self):
         p = row(answer([opened(1, ["a.py"] * 6 + ["pnpm-lock.yaml"])]))["prs"][0]
         self.assertEqual((p["size"], p["lines"], p["by_tool"], p["files"], p["sure"]), (1, 60, 10, 7, True))
+
+    def test_a_merge_says_how_long_the_pull_request_was_open(self):
+        now, start = dep.NOW, dep.NOW - dt.timedelta(minutes=30)
+        one = {**merged(5), "number": 7, "createdAt": start.isoformat(), "mergedAt": (start + dt.timedelta(minutes=8)).isoformat(), "mergeCommit": {"oid": "abc"}}
+        old = {**one, "number": 6, "mergedAt": (now - dt.timedelta(days=2)).isoformat()}
+        self.assertEqual(row(answer(merged_=[one, old]))["merged"], [{"number": 7, "commit": "abc", "minutes": 8.0}])
+
+    def test_a_prototype_crosses_nobody(self):
+        proto = {**opened(2, ["a"]), "labels": {"totalCount": 1, "nodes": [{"name": "prototype"}]}}
+        got = row(answer([opened(1, ["a"]), proto]))
+        self.assertEqual([(p["number"], p["prototype"], p["meets"], p["zone"]) for p in got["prs"]], [(1, False, [], "waiting"), (2, True, [], "prototype")])
 
     def test_without_a_test_nothing_is_proven(self):
         p = row(answer([opened(1, ["a"])]))["prs"][0]

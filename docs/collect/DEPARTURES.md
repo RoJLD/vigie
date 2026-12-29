@@ -28,6 +28,7 @@ chosen is kept by the browser. A plane stands where what is proven on its last c
 | `control`, in the hall | its tests are running |
 | `waiting`, behind the hall | no full tests yet (a quick suite alone changes nothing), jobs that wait for a machine, a red result, a conflict |
 | `parked`, at the far end | a draft |
+| `prototype`, on a pad of its own behind them | a pull request with the label `prototype`, whatever its tests |
 
 The mast over a plane has one light per step, from the bottom: the quick tests (where the repository has some), the full
 ones, the review. The card says them in words, and what is missing (`missing`). None of this is the owner's agreement.
@@ -38,13 +39,20 @@ full ones. `review` names the commit status that says this commit was read again
 something is to be corrected. It belongs to one commit, so a new push has to be reviewed again. Whoever may write to the
 repository may set such a status: it says that somebody wrote it, no more. A review written as a comment is not seen.
 
+**A prototype** is a pull request someone gave the label `prototype` (`gh label create prototype` once per repository):
+neither its title nor its branch is guessed. Its plane is unpainted and has no mast; it crosses nobody, and the page
+never offers it for merging. Labels that were not read, or not all of them, count as the label: what is not known is
+not offered either.
+
 **The runway says whose it is**: two white lines for a public repository, a fence for a private one, two ends for a fork.
 The sign and the table say it in words. The hangars at the far end are the repositories without an open pull request.
 
 Past 24 repositories the runways stand in rows of about twenty, one behind the other, the longest queues in front.
 
 **What moves.** When a new reading comes, a plane rolls from where it stood to where it stands now, a new pull request
-lands, a merged one takes off in its colour, one that was closed fades. The white planes play the average pace again.
+lands, a merged one takes off in its colour, one that was closed fades. One that was open for less than `fast_minutes`
+leaves as a jet with a trail, as long as its own plane: it is only known to be fast once merged, so nothing shows before.
+ The white planes play the average pace again.
 
 The hall is as long as the tests last, the strip behind it as long as 1 run in 10 waits. Hovering, clicking or the arrow
 keys say the tests by category. The table says the same under each line.
@@ -132,6 +140,8 @@ stays. One call is given up after a minute.
 | `max_repos` | 60 | the most read in one pass, the longest queues first |
 | `keep_minutes` | 45 | how long a repository where nothing moved keeps its row; 0: never |
 | `proof`, `review` | none; `review`, `*/review` | the commit statuses that prove the full tests, and the review |
+| `fast_minutes` | 10 | open for less than this before its merge: it leaves as a jet |
+| `prototype` | `prototype` | the labels (globs, any case) of what is not meant to be merged |
 | `days` | 2 | the window of what came in and went out |
 | `keep_calls` | 1500 | nothing is asked below this many points left |
 | `duration` | `\bin (\d+) s\b` | where a commit status names the seconds of its run |
@@ -157,9 +167,9 @@ stays. One call is given up after a minute.
   "repos": [{"repo", "url", "state": "stuck|watch|ok", "why": [code], "open", "read", "drafts", "conflicts", "crossing",
              "opened", "closed", "lead": {"median", "low", "high", "n"} | null,
              "tests": {"wait", "wait_high", "run", "n"} | null, "tests_unread", "empty_h" | null,          // minutes, but empty_h
-             "private", "fork", "read_at", "merged": [{"number", "commit"}],                              // of the last day
+             "private", "fork", "read_at", "merged": [{"number", "commit", "minutes"}],                            // of the last day
              "prs": [{"number", "title", "opened_at", "state": "free|crossing|conflict|draft", "meets": [number],
-                      "zone": "ready|review|control|waiting|parked",
+                      "zone": "ready|review|control|waiting|parked|prototype", "prototype": bool,
                       "steps": {"quick" | null, "full", "review": "ok|bad|run|wait|none"}, "missing": [code],
                       "size": 0 to 4, "lines", "by_tool", "files", "sure",
                       "tests": {"state": "green|red|running|queued|none|refused", "partial",

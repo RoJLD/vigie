@@ -67,5 +67,18 @@ function build(k) {
   return g.scale(scale, scale, scale);
 }
 
+/** A jet with a delta wing, for the take-off of a pull request merged fast: no maker's, no mark, nothing under its wings. */
+export function jet() {
+  const parts = [], add = (g, shade) => parts.push([g, shade]);
+  add(new THREE.CylinderGeometry(0.05, 0.5, 3.4, 12).rotateX(Math.PI / 2).translate(0, 1.2, 4.3), 1);
+  add(new THREE.CylinderGeometry(0.5, 0.62, 7.4, 12).rotateX(Math.PI / 2).translate(0, 1.2, -1.1), 1);
+  add(new THREE.CylinderGeometry(0.5, 0.42, 0.7, 12).rotateX(Math.PI / 2).translate(0, 1.2, -5), 0.25);
+  add(slab([[0, 2.2], [4.1, -3.6], [4.1, -4.3], [0, -4.3], [-4.1, -4.3], [-4.1, -3.6]], 0.14).rotateX(Math.PI / 2).translate(0, 1.15, 0), 0.82);
+  add(slab([[-4.9, 1.5], [-2, 1.5], [-4.3, 3.8], [-5.2, 3.8]], 0.12).rotateY(-Math.PI / 2).translate(0.06, 0, 0), 0.95);
+  add(new THREE.CapsuleGeometry(0.34, 1.3, 6, 10).rotateX(Math.PI / 2).translate(0, 1.62, 2.2), 0.1);
+  const g = merge(parts);
+  return g.scale(0.1, 0.1, 0.1); // one long: brought to the length of the plane it stands for
+}
+
 /** The five planes, the smallest first: their geometry, their length on the tarmac, where their lamp is. */
 export const planes = () => KINDS.map((k) => ({ geometry: build(k), long: k.long, lamp: k.lamp, row: Boolean(k.row) }));

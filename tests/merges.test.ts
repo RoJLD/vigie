@@ -115,9 +115,18 @@ describe("asking for merges", () => {
   });
 });
 
+describe("what the page offers", () => {
+  it("offers only what was read, is no draft and is said not to be a prototype", async () => {
+    const { mergeable } = (await import(new URL("../web/merges.js", import.meta.url).href)) as { mergeable: (p: object) => boolean };
+    const p = { head: HEAD, state: "free", prototype: false };
+    expect(mergeable(p)).toBe(true);
+    for (const odd of [{ prototype: true }, { prototype: null }, { prototype: undefined }, { state: "draft" }, { head: null }, { head: "abc" }]) expect(mergeable({ ...p, ...odd })).toBe(false);
+  });
+});
+
 describe("who may ask", () => {
   const readings = mkdtempSync(join(tmpdir(), "vigie-"));
-  writeFileSync(join(readings, "departures.json"), JSON.stringify({ repos: [{ repo: "me/app", prs: [{ number: 1, head: HEAD }] }] }));
+  writeFileSync(join(readings, "departures.json"), JSON.stringify({ repos: [{ repo: "me/app", prs: [{ number: 1, head: HEAD, prototype: false }, { number: 2, head: HEAD, prototype: true }, { number: 3, head: HEAD }, { number: 4, head: HEAD, prototype: null }] }] }));
   const folder = join(readings, "requests");
   const app = createApp({ readings, merges: folder });
   const HOST = "127.0.0.1:8940", PAGE = `http://${HOST}`;
@@ -141,6 +150,8 @@ describe("who may ask", () => {
     expect((await post({ host: "evil.example.org", origin: "http://evil.example.org", ...key })).status).toBe(403);
     expect((await post({ host: HOST, ...key })).status).toBe(403);
     expect(existsSync(folder)).toBe(false);
+    // a prototype, one whose reading does not say it (an older reading), one it could not say: never
+    for (const n of [2, 3, 4]) expect((await post({ host: HOST, origin: PAGE, ...key }, { prs: [pr(n)] })).status).toBe(409);
     const res = await post({ host: HOST, origin: PAGE, ...key });
     expect(res.status).toBe(200);
     const { id } = (await res.json()) as { id: string };
