@@ -14,7 +14,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 | View | Question it answers |
 |---|---|
 | Aujourd'hui | How many things wait for me (the Console lists them), what can go now, what is wrong |
-| Flux | From written code to running code, stage by stage; the departures board (which repository is stuck, whether its tests lack room or it has grown heavy, and where each pull request's tests are: a table, or an airport in 3D); the arrivals board (one quay per machine, one line per unit: what runs against what should, and since when a reading saw it so); then repo by repo (sorted, filtered: made for many repos) |
+| Flux | From written code to running code, stage by stage; the departures board (which repository is stuck, whether its tests lack room or it has grown heavy, and where each pull request's tests are: a table, or an airport in 3D); the flights board (the versions that left, the newest first, and whether each is really out: a published release of a public repository, a public tag announced nowhere, or a private repository's own); the arrivals board (one quay per machine, one line per unit: what runs against what should, and since when a reading saw it so); then repo by repo (sorted, filtered: made for many repos) |
 | Goulots | What slows the most, in order, with a remedy and who carries it: another tool's ranking, when one is set |
 | Sessions | Who works on what right now, which repository the agents crowd, how many things wait for me |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |

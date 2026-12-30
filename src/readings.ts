@@ -294,6 +294,40 @@ function bottlenecks(file: string | null): Json {
   };
 }
 
+// The versions of each repository and whether each is really out (vigie.publications/v1, docs/collect/PUBLICATIONS.md),
+// cut down to what the flights board shows. Its collector runs with the slow readings and may not have run yet: an
+// absent file is null, and it is not a missing reading. A value the collector did not read stays said as unread
+// (`release_unread`, `checks_unread`, ...): never a false « no ». No link, no file name, no commit is kept.
+function publications(p: Json | null): Json | null {
+  if (!p || !Array.isArray(p.repos)) return null;
+  const said = (v: unknown) => (typeof v === "string" && v ? v : null);
+  return {
+    at: p.at ?? null,
+    sources: rows(p.sources).map((s) => ({ ...pick(s, ["name", "type", "count"]), error: said(s.error), off: said(s.off) })),
+    repos: rows(p.repos).filter((r) => rows(r.versions).length).map((r) => ({
+      ...pick(r, ["codehost", "repo", "visibility", "archived", "fork"]),
+      older_versions_unread: said(r.older_versions_unread),
+      versions: rows(r.versions).map((v) => {
+        const release = v.release && typeof v.release === "object" ? (v.release as Json) : null;
+        const pull = v.pull && typeof v.pull === "object" ? (v.pull as Json) : null;
+        const checks = Array.isArray(v.checks) ? rows(v.checks) : null;
+        return {
+          ...pick(v, ["tag", "date", "signature"]),
+          previous: v.previous && typeof v.previous === "object" ? ((v.previous as Json).tag ?? null) : null,
+          // null: the code host answered that the tag has no release; absent with release_unread: not read
+          release: release && { draft: Boolean(release.draft), prerelease: Boolean(release.prerelease), published_at: release.published_at ?? null, assets: rows(release.assets).length },
+          release_unread: said(v.release_unread),
+          pull: pull && pick(pull, ["number", "merged_at"]),
+          pull_unread: said(v.pull_unread),
+          checks: checks && { total: checks.length, failed: checks.filter((c) => ["failure", "timed_out", "cancelled", "action_required", "error"].includes(String(c.conclusion))).length, running: checks.filter((c) => c.conclusion == null).length },
+          checks_unread: said(v.checks_unread),
+          signature_unread: said(v.signature_unread),
+        };
+      }),
+    })),
+  };
+}
+
 // Where one pull request's tests are, category by category.
 function planeTests(value: unknown): Json {
   const t = (value && typeof value === "object" ? value : {}) as Json;
@@ -352,6 +386,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     machine: machine(raw.machine),
     bottlenecks: bottlenecks(ranking),
     departures: departures(raw.departures),
+    publications: publications(load(join(dir, "publications.json"))),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };
