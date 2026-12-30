@@ -1,12 +1,15 @@
 """The rules of run_all.py and schedule.py: which scripts a pass runs, one pass at a time, what a task runs."""
 
+import datetime as dt
 import json
 import os
 import sys
 import tempfile
 import time
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest import mock
 
 import run_all
 import schedule
@@ -127,12 +130,18 @@ class Elsewhere(unittest.TestCase):
 
 class Task(unittest.TestCase):
     def test_what_the_task_runs(self):
-        run = schedule.command("C:/py/pythonw.exe", Path("C:/app/collect/windowless.py"))
-        self.assertNotIn("conhost", run)                        # it answers 0 whatever the pass answered
-        self.assertTrue(run.startswith('"C:/py/pythonw.exe" ') and run.endswith('windowless.py"'))
-        args = schedule.create_args("T", 2, run)
-        self.assertEqual(args[:8], ["schtasks", "/Create", "/TN", "T", "/SC", "HOURLY", "/MO", "2"])
-        self.assertEqual(args[-2:], [run, "/F"])
+        xml = schedule.task_xml(2, "C:/R&D/pythonw.exe", Path("C:/app/collect/windowless.py"), "PC\\someone", dt.date(2026, 1, 2))
+        said = {e.tag.split("}")[1]: e.text for e in ET.fromstring(xml.split("\n", 1)[1]).iter()}
+        self.assertEqual(said["Command"], "C:/R&D/pythonw.exe")  # no conhost: it answers 0 whatever the pass answered
+        self.assertEqual(said["Arguments"], f'"{Path("C:/app/collect/windowless.py")}"')
+        self.assertEqual((said["Interval"], said["StartBoundary"], said["UserId"]), ("PT2H", "2026-01-02T00:07:00", "PC\\someone"))
+
+    def test_a_missed_hour_is_made_up_for_one_pass_at_a_time_and_never_on_battery(self):
+        xml = schedule.task_xml(1, "p", Path("w"), "u", dt.date(2026, 1, 2))
+        self.assertTrue(schedule.catches_up(xml))
+        self.assertFalse(schedule.catches_up("<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy></Settings>"))
+        for said in ("<MultipleInstancesPolicy>IgnoreNew<", "<DisallowStartIfOnBatteries>true<", "<StopIfGoingOnBatteries>true<"):
+            self.assertIn(said, xml)
 
     def test_the_two_pythons(self):
         self.assertEqual(Path(schedule.windowless_python("py/python.exe")), Path("py/pythonw.exe"))
@@ -144,6 +153,56 @@ class Task(unittest.TestCase):
             log = Path(d) / "data" / "collect.log"
             code = windowless.run([sys.executable, "-c", "import sys; print('why'); sys.exit(3)"], log)
             self.assertEqual((code, log.read_text(encoding="utf-8").strip()), (3, "why"))
+
+    def wait(self, sleeps):
+        """How many steps settle() took, when the computer sleeps that long during the steps named."""
+        at = {"now": 1000.0, "steps": 0}
+
+        def step(seconds):
+            at["now"] += seconds + sleeps.get(at["steps"], 0)
+            at["steps"] += 1
+        windowless.settle(lambda: at["now"], step)
+        return at["steps"]
+
+    def test_a_pass_waits_for_two_minutes_awake_in_a_row(self):
+        self.assertEqual(self.wait({}), 12)
+        self.assertEqual(self.wait({3: 20}), 12)                 # a busy computer, not a sleep
+        self.assertEqual(self.wait({5: 3600}), 6 + 12)           # it slept an hour: the two minutes start again
+
+    def test_a_pass_is_not_done_again_right_after_a_whole_one(self):
+        now = dt.datetime(2026, 1, 2, 12, 0, tzinfo=dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "collect.json"
+
+            def done(minutes, **more):
+                started = (now - dt.timedelta(minutes=minutes)).isoformat(timespec="seconds")
+                f.write_text(json.dumps({"started": started, "ended": "x", "mode": "auto", **more}), encoding="utf-8")
+                return windowless.just_done(f, now.timestamp())
+            self.assertFalse(windowless.just_done(f, now.timestamp()))   # no pass yet
+            self.assertTrue(done(5))
+            self.assertFalse(done(60))                           # the hour before: the usual case
+            self.assertFalse(done(-5))                           # a clock set back
+            self.assertFalse(done(5, ended=None))                # cut short: still to be done
+            self.assertFalse(done(5, mode="fast"))
+            f.write_text("[]", encoding="utf-8")
+            self.assertFalse(windowless.just_done(f, now.timestamp()))
+
+    def test_the_launcher_waits_first_then_runs_or_says_why_not(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "collect").mkdir()
+            (Path(d) / "data").mkdir()
+            log = Path(d) / "data" / "collect.log"
+            log.write_text("the last pass\n", encoding="utf-8")
+            did = []
+            with mock.patch.object(windowless, "__file__", str(Path(d) / "collect" / "windowless.py")), \
+                    mock.patch.object(windowless, "settle", lambda: did.append("wait")), \
+                    mock.patch.object(windowless, "run", lambda *a: did.append("run") or 1):
+                with mock.patch.object(windowless, "just_done", lambda *a: False):
+                    self.assertEqual((windowless.main(), did), (1, ["wait", "run"]))
+                with mock.patch.object(windowless, "just_done", lambda *a: True):
+                    self.assertEqual((windowless.main(), did), (0, ["wait", "run", "wait"]))
+            said = log.read_text(encoding="utf-8")
+            self.assertTrue(said.startswith("the last pass\n") and "not done again" in said)
 
     def test_the_crontab_line(self):
         self.assertTrue(schedule.cron_line(1, "python3", Path("/a/run_all.py")).startswith("7 * * * * "))
