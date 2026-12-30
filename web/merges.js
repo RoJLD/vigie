@@ -15,6 +15,9 @@ const WHY = {
   version_not_explicit: "une PR de version doit être choisie elle-même", dependabot_not_explicit: "une PR Dependabot doit être choisie elle-même",
   public_repo: "les dépôts publics ne sont pas encore pris en charge", public_check: "le contrôle public ne passe pas", not_listed: "ce dépôt n’accepte pas la fusion sur demande",
   over_limit: "trop de PR dans une demande", unread: "GitHub n’a pas répondu", not_enabled: "la fusion sur demande n’est pas activée", merge_failed: "GitHub a refusé la fusion", stopped: "arrêtée avant son tour",
+  prototype: "elle porte l’étiquette « prototype » : elle n’est jamais fusionnée", labels_unread: "ses étiquettes n’ont pas pu être lues, c’est peut-être un prototype",
+  carries_prototype: "elle contient des commits d’une PR prototype encore ouverte", prototypes_unread: "les prototypes ouverts n’ont pas pu être lus, elle en contient peut-être un",
+  main_moved: "la version principale a bougé à chaque vérification : redemande", main_unread: "la version principale n’a pas pu être lue juste avant la fusion : redemande",
 };
 const REFUSED = {
   changed: "Une PR a changé depuis ton choix. Regarde-la, puis redemande.", busy: "Une demande est déjà en cours.", too_many: "Trop de PR dans une demande.", expired: "L’aperçu a expiré. Redemande-le.",
@@ -22,6 +25,25 @@ const REFUSED = {
 };
 const STATE = { waiting: ["◌", "queued", "attend son tour"], checking: ["◐", "running", "vérification en cours"], merged: ["✓", "green", "fusionnée"], held: ["–", "none", "retenue"], failed: ["✕", "red", "échec"] };
 const OPEN = ["asked", "preview", "confirmed", "running"];
+
+/** Why one is held or failed, in words; a code this page does not know is shown as it is. */
+export const reason = (p) => (Object.hasOwn(WHY, p.why_code) ? WHY[p.why_code] : p.why_code ? `raison que cette page ne connaît pas (code ${esc(p.why_code)})` : "sans raison donnée");
+
+// A merged one that carries a code: it is merged whatever the code says, and somebody has to look at what follows.
+const landed = (p) => {
+  const [judged, into] = [p.main_judged, p.main_merged_into].map((c) => String(c || "").slice(0, 8));
+  if (p.why_code === "main_at_merge_unread" || (p.why_code === "main_moved_at_merge" && !into)) return "mais la version principale où elle est arrivée n’a pas pu être relue : à contrôler";
+  if (p.why_code === "main_moved_at_merge") return `mais sur une version principale plus récente que celle vérifiée${judged ? ` (vérifiée sur ${esc(judged)}, fusionnée sur ${esc(into)})` : ""} : à contrôler`;
+  return `avec une remarque que cette page ne connaît pas (code ${esc(p.why_code)}) : à contrôler`;
+};
+export const toCheck = (p) => p.state === "merged" && Boolean(p.why_code);
+
+/** What became of one: its sign, the sign's colour, and the words. */
+export function outcome(p) {
+  const [sign, tone, words] = STATE[p.state] || STATE.waiting;
+  if (toCheck(p)) return ["▲", "queued", `${words}, ${landed(p)}`];
+  return [sign, tone, p.why_code ? `${words}, ${reason(p)}` : words];
+}
 
 /** What may be picked. Only a pull request said not to be a prototype: one the reading says nothing of is not offered. */
 export const mergeable = (p) => typeof p.head === "string" && p.head.length === 40 && p.state !== "draft" && p.prototype === false;
@@ -36,7 +58,6 @@ export function mergeDesk({ short, find, onChange, onMerged }) {
   let on = false, token = "", most = 10, current = null, closed = "", told = "", sending = false, drawn = "";
   const key = (repo, number) => `${repo}#${number}`;
   const name = (p) => `${esc(short(p.repo))} #${Number(p.number)}`;
-  const reason = (p) => (Object.hasOwn(WHY, p.why_code) ? WHY[p.why_code] : `retenue par la passe de fusion${p.why_code ? ` (code ${esc(p.why_code)})` : ", sans raison donnée"}`);
   // While an answer is awaited: is someone there to give it?
   const there = () => (current.alone ? '<p class="t-queued">Pas de réponse : la fenêtre de la passe de fusion ne semble pas ouverte. Ouvre-la, la demande attend.</p>' : current.working ? "<p>La passe de fusion vérifie les PR.</p>" : "<p>En attente de la passe de fusion.</p>");
   const title = (p) => { const x = find(p.repo, p.number); return x ? `<small>${esc(x.title)}</small>` : ""; };
@@ -96,10 +117,11 @@ export function mergeDesk({ short, find, onChange, onMerged }) {
   }
   function progress() {
     const over = !OPEN.includes(current.state), n = current.prs.length, done = current.prs.filter((p) => p.state === "merged").length;
+    const odd = current.prs.filter(toCheck).length, aside = odd ? `, dont ${odd} à contrôler` : "";
     const waits = current.state === "confirmed", off = over && current.prs.some((p) => p.why_code === "not_enabled");
     const head = off ? "La fusion sur demande n’est pas activée : rien n’a été fusionné." : waits ? "Confirmée."
-      : !over ? `Fusion en cours : ${done} sur ${n}.` : done ? `${done} PR fusionnée${done > 1 ? "s" : ""} sur ${n}.` : n ? "Rien n’a été fusionné." : "La demande n’a pas pu être lue : rien n’a été fusionné.";
-    const lines = current.prs.map((p) => { const s = STATE[p.state] || STATE.waiting; return `<li><span class="t-${s[1]}">${s[0]}</span> ${name(p)} : ${s[2]}${p.why_code ? `, ${reason(p)}` : ""}</li>`; });
+      : !over ? `Fusion en cours : ${done} sur ${n}${aside}.` : done ? `${done} PR fusionnée${done > 1 ? "s" : ""} sur ${n}${aside}.` : n ? "Rien n’a été fusionné." : "La demande n’a pas pu être lue : rien n’a été fusionné.";
+    const lines = current.prs.map((p) => { const [sign, tone, words] = outcome(p); return `<li><span class="t-${tone}">${sign}</span> ${name(p)} : ${words}</li>`; });
     return `<p><b>${head}</b></p>${waits ? there() : `<ul>${lines.join("")}</ul>`}<p>${over ? button("hide", "Fermer") : current.stopping ? "Arrêt demandé, après la PR en cours." : button("stop", "Arrêter après la PR en cours")}</p>`;
   }
   function draw() {

@@ -54,7 +54,9 @@ its page says what is new, with a button, « Mettre à jour et relancer », on t
 ## Where the readings come from
 
 Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json`, `ops.json`,
-`sessions.json`, `dependencies.json`, `engine.json`, `tokens.json`, `inventory.json`, `machine.json` and `departures.json` in one folder, the first of:
+`sessions.json`, `dependencies.json`, `engine.json`, `tokens.json`, `inventory.json`, `machine.json` and `departures.json` in one folder, the first of
+(`publications.json`, each version and whether it is really out, is written there too and shown by no page yet:
+[docs/collect/PUBLICATIONS.md](docs/collect/PUBLICATIONS.md)):
 
 1. the environment variable `VIGIE_READINGS`;
 2. `readings` in `data/vigie.json` (this machine's setting; `data/` is out of git);
