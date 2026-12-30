@@ -71,7 +71,17 @@
     <div class="panel" id="arrivals" style="margin-bottom:20px" hidden>
       <h2>Tableau des arrivées</h2>
       <p id="arrsum" style="margin:0 0 12px"></p>
+      <div class="depbar" role="toolbar" aria-label="Affichage du tableau des arrivées">
+        <button class="chip" id="arrv-table" aria-pressed="true">Tableau</button><button class="chip" id="arrv-port" aria-pressed="false">Port 3D</button>
+        <span id="arrcam" hidden><button class="chip" id="arrwhole">Vue d'ensemble</button><button class="chip" id="arrabove">Vue du dessus</button><button class="chip" id="arrin" aria-label="Rapprocher">+</button><button class="chip" id="arrout" aria-label="Éloigner">−</button><button class="chip" id="arrmove" aria-pressed="true">Animation</button></span>
+      </div>
       <div id="arrquays"></div>
+      <div id="arrport" hidden>
+        <div class="airstage" id="arrstage"><p id="arrwait" hidden>Ouverture du port…</p></div>
+        <div class="legend"><b>Place d'une unité</b><span class="meta"><i class="dkey" style="background:#2fc447"></i>à quai, à jour</span><span class="meta"><i class="dkey" style="background:#fbb315"></i>en retard</span><span class="meta"><i class="dkey" style="background:#f06a6b"></i>en panne ou absente</span><span class="meta"><i class="dkey" style="background:#7d8794"></i>non lue</span></div>
+        <div class="legend"><b>Avion : une version sortie</b><span class="meta"><i class="dkey" style="background:#338ced"></i>vol de ligne</span><span class="meta"><i class="dkey" style="background:#f0a13c"></i>tag public, sans annonce</span><span class="meta"><i class="dkey" style="background:#aab4c2"></i>vol intérieur</span><b>Conteneur : la dernière version d'une app</b><span class="meta"><i class="dkey" style="background:#2fc447"></i>à quai</span><span class="meta"><i class="dkey" style="background:#f0a13c"></i>pas encore à quai</span><span class="meta"><i class="dkey" style="background:#8b95a3"></i>non lu</span></div>
+        <p class="meta" id="arrkeys" style="margin:10px 0 0">Souris : glisse pour tourner, clic droit pour déplacer, molette pour approcher une fois le port cliqué, clic sur un quai ou sur son nom pour s'en approcher. Clavier : haut et bas changent de quai, Échap revient. L'avion de la dernière version rejoue son atterrissage à l'ouverture, et une place qui a changé d'état depuis moins d'un jour respire : ce n'est pas du direct. La barrière de la douane reste grise, ton accord n'est pas encore lu ici.</p>
+      </div>
       <p class="meta" id="arrnote" style="margin:10px 0 0"></p>
     </div>
     <div class="panel">

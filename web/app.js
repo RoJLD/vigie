@@ -577,7 +577,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     // flow: the flights board, the versions that left and whether each is really out (flights.js)
     flightsBoard().draw(D.publications);
     // flow: the arrivals board, what runs on each machine against what should (arrivals.js)
-    arrivalsBoard().draw(D.inventory);
+    arrivalsBoard().draw(D.inventory, D.publications);
 
     // flow: one line per repo
     const per = {};
