@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { PER_ROW, PLANES, QUAY_GAP, QUAY_X, portPlan } from "../web/portplan.js";
+import { CARGO, PER_ROW, PLANES, QUAY_GAP, QUAY_X, cargoOf, crateTip, flightTip, portPlan, signHtml, unitTip } from "../web/portplan.js";
 
 const NOW = Date.parse("2026-12-28T18:00:00Z");
 const unit = (name: string, on: string, state: string, more: Record<string, unknown> = {}) => ({ id: `app:${name}@${on}`, name, on, kind: "app", wanted: { kind: "branch", ref: "main" }, running: { state, why: "x" }, ...more });
@@ -33,9 +33,40 @@ describe("the plan of the port", () => {
   it("puts a container at its place only when the newest version runs there, else in the yard before the quays", () => {
     const plan = portPlan(inventory, publications, NOW);
     const cargo = Object.fromEntries(plan.docks.flatMap((d: { places: { name: string; cargo: string | null }[] }) => d.places.map((p) => [p.name, p.cargo])));
-    expect(cargo).toEqual({ one: null, two: "docked", three: "waiting", four: "unread", five: null, six: "waiting" });
-    expect(plan.yard.map((c: { name: string; cargo: string; quay: number }) => [c.name, c.cargo, c.quay]).sort()).toEqual([["four", "unread", 0], ["six", "waiting", 1], ["three", "waiting", 0]]);
+    // six follows a branch and runs a commit that is no version: at its place, neither late nor up to date is said
+    expect(cargo).toEqual({ one: null, two: "docked", three: "waiting", four: "unread", five: null, six: "branch" });
+    expect(plan.yard.map((c: { name: string; cargo: string; quay: number }) => [c.name, c.cargo, c.quay]).sort()).toEqual([["four", "unread", 0], ["three", "waiting", 0]]);
     expect(plan.yard.every((c: { x: number }) => c.x > 0 && c.x < QUAY_X)).toBe(true);
+  });
+
+  it("tells an app that goes on past its last tag from one that waits for a version", () => {
+    const at = (version: unknown, kind = "branch") => cargoOf({ version, wanted: { kind, ref: "main" } });
+    expect(at({ newest: "v1.1.0", running: null })).toBe("branch");
+    expect(at({ newest: "v1.1.0", running: null }, "tag")).toBe("waiting");
+    expect(at({ newest: "v1.1.0", running: "v1.0.0" })).toBe("waiting");
+    expect(at({ newest: "v1.1.0", running: "v1.1.0" })).toBe("docked");
+    expect(at({ newest: "v1.1.0" })).toBe("unread");
+    expect(at(null)).toBeNull();
+    expect(cargoOf({ version: { newest: "v1.1.0", running: null } })).toBe("branch");
+    expect(Object.keys(CARGO).sort()).toEqual(["branch", "docked", "unread", "waiting"]);
+    expect(new Set(Object.values(CARGO)).size).toBe(4);
+  });
+
+  it("says a unit's version in the table's own words, and escapes every text of a reading", () => {
+    const evil = '<img src=x onerror="alert(1)">';
+    expect(unitTip({ name: "one", state: "late", why: "x", version: { newest: "v1.1.0", running: null } }, "box")).toContain("Dernière version sortie : v1.1.0, ici tourne un commit qui n&#39;est pas une version.");
+    expect(crateTip({ name: "one", cargo: "branch", version: { newest: "v1.1.0", running: null } }, "box")).toContain("ici tourne un commit qui n&#39;est pas une version");
+    const texts = [
+      unitTip({ name: evil, state: evil, why: evil, was: evil, changed: true, version: { newest: evil, running: evil } }, evil),
+      crateTip({ name: evil, cargo: "waiting", version: { newest: evil, running: null } }, evil),
+      flightTip({ repo: evil, tag: evil, kind: evil, date: null, at: 0, checks: { word: evil } }),
+      signHtml({ machine: evil, read: true, counts: { ok: evil, late: evil, gap: evil }, places: [] }),
+      signHtml({ machine: evil, read: false, places: [] }),
+    ];
+    for (const text of texts) {
+      expect(text).not.toMatch(/<img|onerror="/);
+      expect(text).toContain("&#60;img");
+    }
   });
 
   it("wraps a long quay in rows, and shows the newest versions only on the apron", () => {

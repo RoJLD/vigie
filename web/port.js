@@ -9,18 +9,8 @@
 // ground, a drag turns, a right drag slides, the wheel zooms once the port was clicked.
 import * as THREE from "/vendor/three-0.187.0.js";
 import { planes as planeKinds } from "/planes.js";
-import { portPlan, QUAY_X } from "/portplan.js";
+import { CARGO, FLIGHT, STATE, crateTip, flightTip, portPlan, QUAY_X, signHtml, unitTip } from "/portplan.js";
 
-const esc = (/** @type {unknown} */ s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
-export const STATE = { ok: "#2fc447", late: "#fbb315", gap: "#f06a6b", unknown: "#7d8794" };
-export const FLIGHT = { line: "#338ced", tagged: "#f0a13c", inner: "#aab4c2", unread: "#5b6573" };
-export const CARGO = { docked: "#2fc447", waiting: "#f0a13c", unread: "#8b95a3" };
-/** @type {Record<string, string>} */
-const STATE_WORD = { ok: "À quai, à jour", late: "En retard", gap: "En panne ou absent", unknown: "Non lu" };
-/** @type {Record<string, string>} */
-const FLIGHT_WORD = { line: "Vol de ligne", tagged: "Tag public, sans annonce", inner: "Vol intérieur", unread: "Publication non lue" };
-/** @type {Record<string, string>} */
-const CARGO_WORD = { docked: "sa dernière version est à quai", waiting: "sa dernière version n'est pas encore à quai", unread: "le relevé ne dit pas quel commit tourne" };
 const LANDING = 9; // seconds the newest plane takes to come down and taxi, when the port opens
 
 function duskTexture() {
@@ -88,7 +78,7 @@ export function port(stage, { describedBy = "", onPick = () => {} } = {}) {
   /** @type {THREE.Group | null} */ let world = null;
   /** @type {any} */ let places = null; /** @type {any} */ let crates = null;
   /** @type {any[]} */ let placed = []; /** @type {any[]} */ let crated = []; /** @type {any[]} */ let aircraft = []; /** @type {HTMLElement[]} */ let signs = [];
-  let moving = true, dirty = true, W = 1, H = 1, touched = false, dead = false, sized = false, landing = -1, picked = -1;
+  let moving = true, dirty = true, W = 1, H = 1, touched = false, dead = false, sized = false, landing = -1, picked = -1, seen = true;
   const o = new THREE.Object3D(), color = new THREE.Color(), v = new THREE.Vector3();
 
   function build() {
@@ -124,11 +114,11 @@ export function port(stage, { describedBy = "", onPick = () => {} } = {}) {
       world?.add(bar, pier);
       const sign = document.createElement("button");
       sign.type = "button"; sign.className = "portsign";
-      sign.innerHTML = `<b>${esc(d.machine)}</b><span>${d.read ? `${d.counts.ok} à jour · ${d.counts.late} en retard · ${d.counts.gap} en panne` : `${d.places.length} unité(s), non lues`}</span>`;
+      sign.innerHTML = signHtml(d);
       sign.addEventListener("click", () => { pick(i); canvas.focus(); });
       stage.append(sign);
       signs.push(sign);
-      for (const p of d.places) { placed.push({ ...p, quay: i }); if (p.cargo === "docked") crated.push({ x: p.x, z: p.z, y: 0.85, cargo: "docked", name: p.name, tag: p.version.newest, quay: i }); }
+      for (const p of d.places) { placed.push({ ...p, quay: i }); if (p.cargo === "docked" || p.cargo === "branch") crated.push({ x: p.x, z: p.z, y: 0.85, cargo: p.cargo, name: p.name, version: p.version, quay: i }); }
     });
     for (const c of plan.yard) crated.push({ ...c, y: 0.4 });
     places = new THREE.InstancedMesh(pad, M.place, Math.max(1, placed.length));
@@ -136,14 +126,14 @@ export function port(stage, { describedBy = "", onPick = () => {} } = {}) {
     placed.forEach((p, k) => {
       o.position.set(p.x, 0.42, p.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.updateMatrix();
       places.setMatrixAt(k, o.matrix);
-      places.setColorAt(k, color.set(STATE[/** @type {keyof typeof STATE} */ (p.state)] || STATE.unknown));
+      places.setColorAt(k, color.set(STATE[p.state] || STATE.unknown));
     });
     crates = new THREE.InstancedMesh(crate, M.box, Math.max(1, crated.length));
     crates.count = crated.length; crates.castShadow = true;
     crated.forEach((c, k) => {
       o.position.set(c.x, c.y + 0.4, c.z); o.rotation.set(0, 0, 0); o.scale.setScalar(1); o.updateMatrix();
       crates.setMatrixAt(k, o.matrix);
-      crates.setColorAt(k, color.set(CARGO[/** @type {keyof typeof CARGO} */ (c.cargo)] || CARGO.unread));
+      crates.setColorAt(k, color.set(CARGO[c.cargo] || CARGO.unread));
     });
     for (const m of [places, crates]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     world.add(places, crates);
@@ -204,7 +194,8 @@ export function port(stage, { describedBy = "", onPick = () => {} } = {}) {
       const [x, y, depth] = screen(QUAY_X - 1.5, 0.4, d.z), e = signs[i];
       if (!e) return;
       const shown = depth < 1 && x > -40 && x < W + 40 && y > 0 && y < H;
-      e.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-100%,-50%)`;
+      // its right edge at the quay's start, and never cut by the frame's left edge
+      e.style.transform = `translate(${Math.round(Math.max(e.offsetWidth + 6, x))}px,${Math.round(y)}px) translate(-100%,-50%)`;
       e.style.visibility = shown ? "visible" : "hidden";
       e.classList.toggle("on", i === picked);
     });
@@ -217,7 +208,8 @@ export function port(stage, { describedBy = "", onPick = () => {} } = {}) {
     window.requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (document.hidden || !stage.offsetParent || !world) return;
+    // nothing is drawn while the port is out of the frame: the airport may be on the same page, and one scene is enough
+    if (document.hidden || !stage.offsetParent || !world || !seen) return;
     if (goal) {
       let on = false;
       for (const k in goal) { const gap = goal[k] - /** @type {any} */ (V)[k]; if (Math.abs(gap) > 0.004) { /** @type {any} */ (V)[k] += gap * Math.min(1, dt * 6); on = true; } }
@@ -261,15 +253,11 @@ export function port(stage, { describedBy = "", onPick = () => {} } = {}) {
     if (hit.object === crates) return { crate: crated[/** @type {number} */ (hit.instanceId)] };
     return { flight: aircraft.find((a) => a.mesh === hit.object)?.flight };
   }
+  // The words are portplan.js's, where every text of a reading is escaped and tested.
   function tipOf(/** @type {any} */ hit) {
-    if (hit.unit) {
-      const u = hit.unit, said = u.version && u.version.newest ? `<p class="meta">Dernière version sortie : ${esc(u.version.newest)}${u.cargo ? ", " + esc(CARGO_WORD[u.cargo] || "") : ""}.</p>` : "";
-      return `<h3>${esc(u.name)}</h3><p><b style="color:${STATE[/** @type {keyof typeof STATE} */ (u.state)] || STATE.unknown}">${esc(STATE_WORD[u.state] || u.state)}</b> sur ${esc(plan.docks[u.quay].machine)}</p><p class="meta">${esc(u.why)}</p>${said}` +
-        (u.changed && u.was ? `<p class="meta">Un relevé l'a vu changer depuis moins d'un jour (avant : ${esc(String(STATE_WORD[u.was] || u.was).toLowerCase())}).</p>` : "");
-    }
-    if (hit.crate) return `<h3>${esc(hit.crate.name)} ${esc(hit.crate.tag)}</h3><p class="meta">Sur ${esc(plan.docks[hit.crate.quay].machine)} : ${esc(CARGO_WORD[hit.crate.cargo] || "")}.</p>`;
-    const f = hit.flight;
-    return f ? `<h3>${esc(f.repo)} ${esc(f.tag)}</h3><p><b style="color:${FLIGHT[/** @type {keyof typeof FLIGHT} */ (f.kind)] || FLIGHT.unread}">${esc(FLIGHT_WORD[f.kind] || f.kind)}</b></p><p class="meta">${f.date ? "Sortie le " + esc(new Date(f.at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" })) : "Sortie non datée"} · vérifications : ${esc(f.checks.word)}</p>` : "";
+    if (hit.unit) return unitTip(hit.unit, plan.docks[hit.unit.quay].machine);
+    if (hit.crate) return crateTip(hit.crate, plan.docks[hit.crate.quay].machine);
+    return hit.flight ? flightTip(hit.flight) : "";
   }
   const fingers = new Map();
   /** @type {any} */ let down = null; let pinch = 0;
@@ -349,6 +337,8 @@ export function port(stage, { describedBy = "", onPick = () => {} } = {}) {
   }
   const watch = new window.ResizeObserver(resize);
   watch.observe(stage);
+  const eye = typeof window.IntersectionObserver === "function" ? new window.IntersectionObserver((entries) => { seen = entries.some((x) => x.isIntersecting); if (seen) dirty = true; }) : null;
+  if (eye) eye.observe(stage);
   canvas.addEventListener("webglcontextrestored", () => { dirty = true; });
   window.requestAnimationFrame(frame);
 
@@ -365,6 +355,6 @@ export function port(stage, { describedBy = "", onPick = () => {} } = {}) {
     zoom(/** @type {number} */ k) { touched = true; go({ d: V.d * k }); },
     move(/** @type {boolean} */ on) { moving = on; if (!on && plan) build(); dirty = true; },
     focus() { canvas.focus(); },
-    end() { dead = true; watch.disconnect(); for (const s of signs) s.remove(); renderer.dispose(); },
+    end() { dead = true; watch.disconnect(); if (eye) eye.disconnect(); for (const s of signs) s.remove(); renderer.dispose(); },
   };
 }

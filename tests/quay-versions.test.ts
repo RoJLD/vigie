@@ -26,7 +26,8 @@ describe("a unit among its repository's versions", () => {
     const dir = mkdtempSync(join(tmpdir(), "vigie-"));
     writeFileSync(join(dir, "inventory.json"), JSON.stringify({ schema: "vigie.inventory/v1", at: "x", machine: "box", states: [], counts: {}, units }));
     if (withPublications) writeFileSync(join(dir, "publications.json"), JSON.stringify(publications));
-    const body = (await (await createApp({ readings: dir }).request("/api/readings")).json()) as { inventory: { units: { name: string; version?: unknown }[] } };
+    // units: null, so that a machine's own setting of a hub's reading never replaces this inventory
+    const body = (await (await createApp({ readings: dir, units: null }).request("/api/readings")).json()) as { inventory: { units: { name: string; version?: unknown }[] } };
     return Object.fromEntries(body.inventory.units.map((u) => [u.name, u.version]));
   };
 
@@ -76,7 +77,7 @@ describe("a unit among its repository's versions", () => {
     const dir = mkdtempSync(join(tmpdir(), "vigie-"));
     writeFileSync(join(dir, "inventory.json"), JSON.stringify({ schema: "vigie.inventory/v1", at: "x", units: [unit("one", { source: "someone/one", running: runs(ten(WHOLE.newest)) })] }));
     writeFileSync(join(dir, "publications.json"), JSON.stringify(publications));
-    const body = (await (await createApp({ readings: dir }).request("/api/readings")).json()) as { inventory: unknown };
+    const body = (await (await createApp({ readings: dir, units: null }).request("/api/readings")).json()) as { inventory: unknown };
     expect(JSON.stringify(body.inventory)).not.toMatch(/9f8e7d6c5b|someone\/one|revision/);
   });
 
