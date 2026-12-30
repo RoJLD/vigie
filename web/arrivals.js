@@ -39,7 +39,7 @@ export function quays(reading, now = Date.now()) {
     const at = Date.parse(String(run.since || ""));
     const changed = Boolean(run.was) && Number.isFinite(at) && now - at <= RECENT_HOURS * 3600e3;
     const row = { id: u.id, name: u.name || u.id, kind: u.kind || "", wanted: u.wanted || null, state: run.state || "unknown",
-      why: run.why || "", since: run.since || null, was: run.was || null, behind: run.behind ?? null, changed, at: Number.isFinite(at) ? at : 0 };
+      why: run.why || "", since: run.since || null, was: run.was || null, behind: run.behind ?? null, version: u.version || null, changed, at: Number.isFinite(at) ? at : 0 };
     if (!by.has(u.on)) by.set(u.on, []);
     by.get(u.on)?.push(row);
   }
@@ -53,6 +53,17 @@ export function quays(reading, now = Date.now()) {
       changed: rows.filter((r) => r.changed).length };
   });
   return out.sort((a, b) => Number(b.own) - Number(a.own) || Number(b.read) - Number(a.read) || a.machine.localeCompare(b.machine));
+}
+
+// A unit among its repository's versions, in words: the newest version that left, and which one runs when the reading
+// says which commit runs. Empty when the repository has no version, or when nothing ties the unit to one.
+/** @param {any} v @returns {string} */
+export function versionText(v) {
+  if (!v || !v.newest) return "";
+  const said = `dernière version sortie : ${v.newest}`;
+  if (v.running === undefined) return said;
+  if (v.running === v.newest) return `${said}, c'est elle qui tourne`;
+  return v.running ? `${said}, ici tourne ${v.running}` : `${said}, ici tourne un commit qui n'est pas une version`;
 }
 
 const wantedText = (/** @type {any} */ w) => !w || !w.kind || w.kind === "unknown" ? "" :
@@ -83,7 +94,7 @@ export function arrivalsBoard() {
           const left = r.was && WORD[r.was] ? ` · avant : ${String(WORD[r.was]).toLowerCase()}` : "";
           return `<tr${r.changed ? ' class="arrmoved"' : ""}><td style="text-align:left;white-space:normal"><b style="font-weight:500">${esc(r.name)}</b><br><span class="meta">${esc(r.kind)}${wantedText(r.wanted) ? " · " + esc(wantedText(r.wanted)) : ""}</span></td>` +
             `<td style="text-align:left;color:var(${TONE[r.state] || "--muted"});font-weight:500">${esc(WORD[r.state] || r.state)}</td>` +
-            `<td style="text-align:left;white-space:normal;font-size:12.5px;color:var(--muted)">${esc(r.why)}</td>` +
+            `<td style="text-align:left;white-space:normal;font-size:12.5px;color:var(--muted)">${esc(r.why)}${versionText(r.version) ? `<br>${esc(versionText(r.version))}` : ""}</td>` +
             `<td style="text-align:left;white-space:nowrap" class="arrwhen">${when ? esc(when) + esc(left) : '<span class="meta">non daté</span>'}</td></tr>`;
         };
         // What asks for a look is shown; the rest (up to date, or not read) waits folded, so that a quay stays short.
