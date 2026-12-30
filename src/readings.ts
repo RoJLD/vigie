@@ -180,13 +180,17 @@ const dependencies = (d: Json | null): Json | null =>
 // version tags count (v1.2.0): a product's own family (kit-v1.2.0) is not the version of every unit of its repository.
 // `running`: a tag, null when the commit that runs is no version, absent when the reading does not say which commit runs.
 const PLAIN_VERSION = /^v?\d+\.\d+\.\d+$/;
+const MIN_COMMIT = 7;
 function unitVersion(u: Json, byRepo: Map<string, Json[]>): Json | null {
   const versions = typeof u.source === "string" ? byRepo.get(u.source.toLowerCase()) : undefined;
   if (!versions || !versions.length) return null;
   const run = u.running && typeof u.running === "object" ? (u.running as Json) : {};
   const revision = typeof run.revision === "string" && run.revision ? run.revision : null;
-  const at = revision ? versions.find((v) => v.commit === revision) : undefined;
-  return { newest: versions[0]?.tag ?? null, ...(revision ? { running: at ? at.tag : null } : {}) };
+  // A units reading may cut the commit short (a hub's writes ten characters), the publications reading writes it whole:
+  // the same commit when one begins with the other. Under MIN_COMMIT characters nothing is said, two commits could match.
+  const known = revision && /^[0-9a-f]+$/i.test(revision) && revision.length >= MIN_COMMIT ? revision.toLowerCase() : null;
+  const at = known ? versions.find((v) => { const c = String(v.commit).toLowerCase(); return c.length >= MIN_COMMIT && (c.startsWith(known) || known.startsWith(c)); }) : undefined;
+  return { newest: versions[0]?.tag ?? null, ...(known ? { running: at ? at.tag : null } : {}) };
 }
 
 function versionsByRepo(p: Json | null): Map<string, Json[]> {
