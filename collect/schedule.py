@@ -9,19 +9,45 @@ The task belongs to whoever runs this, runs only while they are signed in, and h
 run_all.py beside this file, so it follows this checkout. A pass never starts over another one (run_all.py's lock),
 and what a pass failed to read is written in collect.json, which the app shows. The task's own result is the pass's
 exit code (windowless.py): 0, 1 when a script failed, 3 when another pass was running.
+The hours missed while the computer slept are made up for by one pass: Windows starts it some time after the wake (ten
+minutes unless it is set otherwise), and windowless.py waits two minutes more. On battery, none is started.
 On Windows the task is made with schtasks. Elsewhere this prints the crontab line to add and changes nothing.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 NAME = "Vigie collecte"
 MINUTE = 7      # past the hour: not the minute every other schedule picks
+
+# Written whole, since schtasks has no option for StartWhenAvailable (a missed start is made up for, once however many
+# were missed). The rest is what schtasks sets by itself, said here: one pass at a time, nothing on battery.
+TASK = """<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><TimeTrigger>
+    <Repetition><Interval>PT{every}H</Interval></Repetition>
+    <StartBoundary>{day}T00:{minute:02d}:00</StartBoundary>
+  </TimeTrigger></Triggers>
+  <Principals><Principal id="Author">
+    <UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel>
+  </Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>true</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>true</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>{python}</Command><Arguments>"{launcher}"</Arguments></Exec></Actions>
+</Task>
+"""
 
 
 def windowless_python(python: str) -> str:
@@ -30,15 +56,15 @@ def windowless_python(python: str) -> str:
     return str(p.with_name("pythonw.exe")) if p.name.lower() == "python.exe" else python
 
 
-def command(python: str, launcher: Path) -> str:
-    """What the task runs: windowless.py, so that no console window opens and a pass that failed is not read as a
+def task_xml(every: int, python: str, launcher: Path, user: str, day: dt.date) -> str:
+    """The task. It runs windowless.py, so that no console window opens and a pass that failed is not read as a
     success (conhost --headless hides the window too, but always answers 0)."""
-    return f'"{python}" "{launcher}"'
+    return TASK.format(every=every, day=day.isoformat(), minute=MINUTE, user=escape(user), python=escape(python),
+                       launcher=escape(str(launcher)))
 
 
-def create_args(name: str, every: int, run: str) -> list[str]:
-    return ["schtasks", "/Create", "/TN", name, "/SC", "HOURLY", "/MO", str(every), "/ST", f"00:{MINUTE:02d}",
-            "/TR", run, "/F"]
+def catches_up(xml: str) -> bool:
+    return "<StartWhenAvailable>true</StartWhenAvailable>" in xml
 
 
 def cron_line(every: int, python: str, script: Path) -> str:
@@ -71,9 +97,10 @@ def main() -> int:
     if not args.remove and not Path(python).exists():
         print(f"refused: no {python}. This Python cannot run a task without a window")
         return 2
-    run = command(python, script.with_name("windowless.py"))
-    there = call(["schtasks", "/Query", "/TN", NAME, "/FO", "LIST"])
-    print(f"task     {NAME}: {'there' if there[0] == 0 else 'not there'}")
+    launcher = script.with_name("windowless.py")
+    there = call(["schtasks", "/Query", "/TN", NAME, "/XML"])
+    print(f"task     {NAME}: " + ("not there" if there[0] else "there" if catches_up(there[1]) else
+                                  "there, and does not make up for a missed hour: --apply sets it again"))
     if args.remove:
         if there[0]:
             print("nothing to remove")
@@ -81,14 +108,16 @@ def main() -> int:
         code, out = call(["schtasks", "/Delete", "/TN", NAME, "/F"])
         print("removed" if code == 0 else f"not removed: {out}")
         return code
-    print(f"would run {run}\n         every {args.every} h, at minute {MINUTE}, while you are signed in")
-    if len(run) > 261:
-        print("refused: the command is longer than the 261 characters a task takes; move the checkout to a shorter path")
-        return 2
+    print(f'would run "{python}" "{launcher}"\n         every {args.every} h, at minute {MINUTE}, while you are signed in; once after a sleep'
+          " for the hours it missed")
     if not args.apply:
         print("nothing changed: --apply sets it, --remove stops it")
         return 0
-    code, out = call(create_args(NAME, args.every, run))
+    user = f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}"
+    with tempfile.TemporaryDirectory() as d:
+        file = Path(d) / "task.xml"
+        file.write_text(task_xml(args.every, python, launcher, user, dt.date.today()), encoding="utf-16")
+        code, out = call(["schtasks", "/Create", "/TN", NAME, "/XML", str(file), "/F"])
     print("set" if code == 0 else f"not set: {out}")
     return code
 
