@@ -253,3 +253,8 @@ details.arrrest summary { cursor: pointer; color: var(--muted); font-size: 13px;
   :is(#tokgrid, #accgrid) td[data-l]::before { content: attr(data-l) " : "; opacity: .7; }
   :is(#tokgrid, #accgrid) td .meta { display: inline; margin-left: 6px; }
 }
+
+/* the flights board (flights.js) */
+.flwhen { font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; }
+details.flrest { margin-top: 8px; }
+details.flrest summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 4px 0; }

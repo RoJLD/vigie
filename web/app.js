@@ -3,6 +3,7 @@
 // with the server off it says so and shows nothing old.
 import { departuresBoard } from "/departures.js";
 import { arrivalsBoard } from "/arrivals.js";
+import { flightsBoard } from "/flights.js";
 
 const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", tokens: "les jetons", inventory: "l'inventaire", machine: "la charge de la machine", departures: "le tableau des départs", bottlenecks: "le classement des goulots" };
 
@@ -573,6 +574,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     const board = departuresBoard({ short: sh });
     board.draw(D.departures);
     window.addEventListener('hashchange', () => board.open(true));
+    // flow: the flights board, the versions that left and whether each is really out (flights.js)
+    flightsBoard().draw(D.publications);
     // flow: the arrivals board, what runs on each machine against what should (arrivals.js)
     arrivalsBoard().draw(D.inventory);
 
