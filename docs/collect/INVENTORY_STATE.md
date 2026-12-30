@@ -67,3 +67,11 @@ python -m unittest discover -s collect -p "test_inventory_state.py"
 ```
 
 It proposes nothing and applies nothing: each unit names its `deployer`, the tool that would.
+
+## On the page
+
+The Inventaire view lists the units. The Flux view shows the same reading as an arrivals board (`web/arrivals.js`): one
+quay per machine, the machine that took the reading first, and per unit its state, what was read, and since when. That
+date is `running.since`, with `running.was` the state left: a hub's `hub.units/v1` carries them from one reading to the
+next; this collector's own reading does not, and the board then says « non daté ». A line comes first only when a reading
+saw its state change in the last 24 hours. The board computes no state and guesses no trip.

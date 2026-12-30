@@ -32,7 +32,8 @@ def opened(n, files, draft=False, mergeable="MERGEABLE", check=None):
     rollup = {"contexts": {"totalCount": 1, "nodes": [{"__typename": "CheckRun", "name": "tests", "status": check,
                                                       "conclusion": "SUCCESS" if check == "COMPLETED" else None}]}} if check else None
     return {"number": n, "title": f"Change {n}", "isDraft": draft, "mergeable": mergeable, "createdAt": at(0),
-            "files": {"nodes": [{"path": f} for f in files]}, "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}
+            "additions": 10 * len(files), "deletions": 0, "changedFiles": len(files), "labels": {"totalCount": 0, "nodes": []},
+            "files": {"nodes": [{"path": f, "additions": 10, "deletions": 0} for f in files]}, "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]}}
 
 
 def answer(open_=(), merged_=(), came=0, went=0, left=5000, total=None, more=False):
@@ -80,12 +81,27 @@ class Planes(unittest.TestCase):
         got = row(answer([opened(1, ["a"], check="COMPLETED"), opened(2, ["a"], check="IN_PROGRESS"), opened(3, ["b"]),
                           opened(4, ["c"], mergeable="CONFLICTING", check="COMPLETED"), opened(5, ["d"], draft=True)]))
         self.assertEqual([(p["number"], p["state"], p["tests"]["state"], p["zone"], p["meets"]) for p in got["prs"]],
-                         [(1, "crossing", "green", "ready", [2]), (2, "crossing", "running", "control", [1]),
+                         [(1, "crossing", "green", "review", [2]), (2, "crossing", "running", "control", [1]),
                           (3, "free", "none", "waiting", []), (4, "conflict", "green", "waiting", []), (5, "draft", "none", "parked", [])])
 
-    def test_where_no_pull_request_gets_tests_none_waits_for_them(self):
-        self.assertEqual(row(answer([opened(1, ["a"])]))["prs"][0]["zone"], "ready")
-        self.assertEqual(row(answer([opened(1, ["a"])], [merged(5)] * 9))["prs"][0]["zone"], "waiting")
+    def test_a_pull_request_says_how_big_it_is(self):
+        p = row(answer([opened(1, ["a.py"] * 6 + ["pnpm-lock.yaml"])]))["prs"][0]
+        self.assertEqual((p["size"], p["lines"], p["by_tool"], p["files"], p["sure"]), (1, 60, 10, 7, True))
+
+    def test_a_merge_says_how_long_the_pull_request_was_open(self):
+        now, start = dep.NOW, dep.NOW - dt.timedelta(minutes=30)
+        one = {**merged(5), "number": 7, "createdAt": start.isoformat(), "mergedAt": (start + dt.timedelta(minutes=8)).isoformat(), "mergeCommit": {"oid": "abc"}}
+        old = {**one, "number": 6, "mergedAt": (now - dt.timedelta(days=2)).isoformat()}
+        self.assertEqual(row(answer(merged_=[one, old]))["merged"], [{"number": 7, "commit": "abc", "minutes": 8.0}])
+
+    def test_a_prototype_crosses_nobody(self):
+        proto = {**opened(2, ["a"]), "labels": {"totalCount": 1, "nodes": [{"name": "prototype"}]}}
+        got = row(answer([opened(1, ["a"]), proto]))
+        self.assertEqual([(p["number"], p["prototype"], p["meets"], p["zone"]) for p in got["prs"]], [(1, False, [], "waiting"), (2, True, [], "prototype")])
+
+    def test_without_a_test_nothing_is_proven(self):
+        p = row(answer([opened(1, ["a"])]))["prs"][0]
+        self.assertEqual((p["zone"], p["missing"], p["steps"]), ("waiting", ["full", "review"], {"quick": None, "full": "none", "review": "none"}))
         self.assertEqual(row(answer([opened(1, ["a"], check="COMPLETED")]), ci_says_nothing="refused")["prs"][0]["tests"]["state"], "refused")
 
 
@@ -126,11 +142,17 @@ class Active(unittest.TestCase):
         self.assertEqual(dep.active(doc, "H", 9, alone=False), ["me/b", "me/a"])
 
 
+    def test_the_list_of_all_has_the_last_word_on_what_is_open(self):
+        doc = {"rows": [{"source": "H", "repo": "me/a", "cat": "free"}, {"source": "H", "repo": "me/shut", "cat": "free"}], "flow": {"me/c": [0, 1]}}
+        known = {n: {"open": o, "archived": n == "me/shut"} for n, o in (("me/a", 0), ("me/b", 4), ("me/c", 0), ("me/shut", 2), ("me/quiet", 0))}
+        self.assertEqual(dep.active(doc, "H", 9, known=known), ["me/b", "me/c"])
+
+
 class Pass(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
-        self.odd = {}
+        self.odd, self.all = {}, []
         self.out, self.asked, self.left, self.data = Path(self.dir.name), 0, 5000, answer(merged_=[merged(5)] * 20)
         (self.out / "tower.json").write_text(json.dumps({"rows": [{"source": "H", "repo": f"me/{n}", "cat": "free"} for n in "abc"]}))
         (self.out / "c.json").write_text(json.dumps({"sources": [{"name": "H", "type": "github", "owners": ["me"]}]}))
@@ -142,8 +164,11 @@ class Pass(unittest.TestCase):
     def host(self, cmd):
         if "rate_limit" in cmd:
             return 0, json.dumps({"resources": {"graphql": {"remaining": self.left}}})
+        name = next((x[2:] for x in cmd if x.startswith("n=")), None)
+        if name is None:        # the list of every repository
+            return (0, json.dumps({"data": {"rateLimit": {"cost": 1}, "repositoryOwner": {"repositories": {
+                "pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": self.all}}}})) if self.all is not None else (1, "")
         self.asked += 1
-        name = next(x[2:] for x in cmd if x.startswith("n="))
         if name in self.odd:
             return 0, json.dumps(self.odd[name])
         return (0, json.dumps({"data": self.data})) if self.data else (1, "")
@@ -157,7 +182,7 @@ class Pass(unittest.TestCase):
 
     def test_a_pass_says_what_it_cost_and_how_often_it_may_run(self):
         dep.main()
-        self.assertEqual((self.board()["cost"], self.board()["floor_minutes"]), (24, 5))
+        self.assertEqual((self.board()["cost"], self.board()["floor_minutes"]), (25, 5))
         self.assertEqual([dep.floor_minutes(c) for c in (0, 160, 400)], [5, 10, 24])
 
     def test_an_answer_of_another_shape_loses_its_repository_and_no_other(self):
@@ -171,7 +196,48 @@ class Pass(unittest.TestCase):
 
     def test_a_host_without_limits_is_read(self):
         self.data["rateLimit"] = None
-        self.assertEqual((dep.main(), self.board()["cost"], len(self.board()["repos"])), (0, 0, 3))
+        self.assertEqual((dep.main(), self.board()["cost"], len(self.board()["repos"])), (0, 1, 3))
+
+    def one(self, name, open_=0, moved=9000, **more):
+        ago = (dep.NOW - dt.timedelta(minutes=moved)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {"nameWithOwner": "me/" + name, "url": "u", "isPrivate": False, "isFork": False, "isArchived": False, "pushedAt": ago,
+                "pullRequests": {"totalCount": open_, "nodes": [{"updatedAt": ago}] if open_ else []}, **more}
+
+    def test_every_repository_is_named_and_only_those_with_a_queue_are_read(self):
+        self.all = [self.one("a", 1, isPrivate=True), self.one("b", 1), self.one("c", 1, isFork=True), self.one("z"), self.one("old", 3, isArchived=True)]
+        dep.main()
+        got = self.board()
+        self.assertEqual({r["repo"]: (r["private"], r["fork"]) for r in got["repos"]}, {"me/a": (True, False), "me/b": (False, False), "me/c": (False, True)})
+        self.assertEqual([(r["repo"], r["archived"], r["open"]) for r in got["others"]], [("me/z", False, 0), ("me/old", True, 3)])
+
+    def test_where_nothing_moved_the_row_is_kept_and_not_asked_again(self):
+        self.all = [self.one("a", 1), self.one("b", 1), self.one("c", 1, moved=20)]
+        dep.main()
+        dep.main()
+        self.assertEqual(self.asked, 4)         # c moved within the hour: a status could still come
+        self.all[0] = self.one("a", 2)
+        dep.main()
+        self.assertEqual(self.asked, 6)
+        (self.out / "c.json").write_text(json.dumps({"sources": [{"name": "H", "type": "github", "owners": ["me"]}], "departures": {"days": 3}}))
+        dep.main()
+        self.assertEqual(self.asked, 9)         # another setting: every row is made again
+
+    def test_a_row_with_a_test_under_way_is_read_again(self):
+        self.data = answer([opened(1, ["a"], check="IN_PROGRESS")])
+        self.all = [self.one(n, 1) for n in "abc"]
+        dep.main()
+        dep.main()
+        self.assertEqual(self.asked, 6)
+
+    def test_a_size_setting_that_is_not_four_steps_is_said_and_left_out(self):
+        for steps, said in (([1, 2, 3, 4], 0), ([1, 2, 3, 4, 5], 1), ([1, 2, 3], 1), ([1, 2, 2, 4], 1), (["a", 2, 3, 4], 1), (50, 1)):
+            (self.out / "c.json").write_text(json.dumps({"sources": [{"name": "H", "type": "github", "owners": ["me"]}], "departures": {"sizes": steps}}))
+            self.assertEqual(dep.main(), 0)
+            self.assertEqual((len(self.board()["errors"]), self.board()["sizes"]), (said, [50, 300, 1000, 5000] if said else [1, 2, 3, 4]))
+
+    def test_a_list_that_does_not_come_is_said_and_the_active_ones_are_read(self):
+        self.all = None
+        self.assertEqual((dep.main(), len(self.board()["repos"]), self.board()["others"], len(self.board()["errors"])), (0, 3, [], 1))
 
     def test_the_open_ones_past_the_first_page_are_read_and_a_queue_too_long_says_so(self):
         self.data = answer([opened(n, [f"{n}"]) for n in range(60)], total=90, more=True)

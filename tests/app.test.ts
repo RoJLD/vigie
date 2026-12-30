@@ -1,10 +1,13 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
 import { bottlenecksFile, readingsDir, unitsSetting } from "../src/readings.ts";
 import { CONSOLE, consoleAddress, waiting } from "../src/waiting.ts";
+
+// A whole path on this system: Windows, macOS and Linux do not write one the same way.
+const ELSEWHERE = join(tmpdir(), "elsewhere", "report.json");
 
 // Made-up readings: no real repository, account or host is ever written in this repo.
 function folder(files: Record<string, unknown>): string {
@@ -18,6 +21,16 @@ async function read(files: Record<string, unknown>): Promise<any> {
   return (await createApp({ readings: folder(files), units: null }).request("/api/readings")).json();
 }
 
+describe("the page", () => {
+  // Two elements of one name: a view writes into the other's table, and its own stays empty.
+  it("gives each element a name of its own", () => {
+    const page = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
+    const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThan(20);
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+  });
+});
+
 describe("app", () => {
   it("answers the hub's health check on /api/health", async () => {
     const res = await createApp().request("/api/health");
@@ -29,7 +42,7 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine", "departures"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "tokens", "inventory", "machine", "departures"]);
   });
 
   it("gives the machine's load and its test runs, never a command line", async () => {
@@ -37,15 +50,23 @@ describe("app", () => {
       at: "x", machine: "laptop", states: [["alone", "Seul"]], limits: { cpu: 85, mem: 90 }, counts: { alone: 1 }, errors: [],
       now: { at: "x", cpu: 50, mem: 60, free_mb: 100, processes: 9, families: [{ name: "browser", count: 2, cpu: 1, ram_mb: 30, session: "local_1234" }] },
       history: { n: 1, cpu_median: 50, hours: [{ until: "x", n: 1, cpu: 50, mem: 60, raw: "no" }] },
-      runs: [{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40, cmd: "run /home/someone/private" }],
+      runs: [{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40, cmd: "run /home/someone/private" }], // personal:allow, an invented name
     };
-    const extensions = [{ name: "Browser", copies: 2, processes: 4, ram_mb: 75, state: "used", calls: 4, last: "2026-01-09", cmd: "run /home/someone" }];
+    const extensions = [{ name: "Browser", copies: 2, processes: 4, ram_mb: 75, state: "used", calls: 4, last: "2026-01-09", cmd: "run /home/someone" }]; // personal:allow, an invented name
     const body = await read({ machine: { ...machine, extensions } });
     expect(body.machine.extensions[0].copies).toBe(2);
     expect(JSON.stringify(body)).not.toMatch(/someone|local_1234|raw/);
     expect(body.machine.runs).toEqual([{ label: "Tests", pid: 12, state: "alone", age_min: 90, processes: 3, ram_mb: 40 }]);
     expect(body.machine.now.families[0].name).toBe("browser");
     expect((await read({ machine: { at: "x", now: null, history: null, runs: null, errors: ["non lu"] } })).machine.runs).toBeNull();
+  });
+
+  it("gives the tokens by name and state, and nothing else a reading would hold", async () => {
+    const secret = { repo: "me/app", url: "u", environment: "review", name: "MODEL_TOKEN", set_at: "x", state: "refused", why: "w", try: { at: "x", refused: true, log: "a line" }, value: "a value" };
+    const body = await read({ tokens: { at: "x", states: [], counts: { refused: 1 }, secrets: [secret], accesses: [{ id: "model-ci", state: "ok", purpose: "free text" }], unread: [], errors: [] } });
+    expect(body.tokens.secrets[0].try.refused).toBe(true);
+    expect(body.tokens.accesses[0].id).toBe("model-ci");
+    expect(JSON.stringify(body)).not.toMatch(/a line|a value|free text/);
   });
 
   it("gives the sessions cut down, without a session's ids, and of the queue its counts alone", async () => {
@@ -86,15 +107,27 @@ describe("app", () => {
   });
 
   it("gives the departures board, and none of what a reading holds beside it", async () => {
-    const repo = { repo: "me/app", url: "u", state: "stuck", why: ["no_room"], open: 9, drafts: 1, conflicts: 0, crossing: 4, opened: 12, closed: 8, lead: { median: 56 }, tests: { wait: 20 }, tests_unread: "", empty_h: 9.7, files: ["secret/path"], prs: [{ number: 3, title: "A change", opened_at: "x", state: "crossing", zone: "control", meets: [4], files: ["secret/path"], tests: { state: "running", cats: [{ name: "Tests", total: 7, done: 6, bad: 0, run: 1, step: "The app's tests", files: [49, 112], seconds: null, raw: "secret/path" }] } }] };
+    const repo = { repo: "me/app", url: "u", state: "stuck", why: ["no_room"], open: 9, drafts: 1, conflicts: 0, crossing: 4, opened: 12, closed: 8, lead: { median: 56 }, tests: { wait: 20 }, tests_unread: "", empty_h: 9.7, files: ["secret/path"], prs: [{ number: 3, title: "A change", opened_at: "x", state: "crossing", zone: "control", meets: [4], size: 1, lines: 153, by_tool: 900, files: 8, sure: true, paths: ["secret/path"], tests: { state: "running", cats: [{ name: "Tests", total: 7, done: 6, bad: 0, run: 1, step: "The app's tests", files: [49, 112], seconds: null, raw: "secret/path" }] } }] };
     const body = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [repo] } });
     expect(body.departures.repos[0]).toMatchObject({ repo: "me/app", state: "stuck", why: ["no_room"], empty_h: 9.7 });
-    expect(body.departures.repos[0].prs[0]).toMatchObject({ number: 3, zone: "control", meets: [4], tests: { state: "running", partial: false } });
+    expect(body.departures.repos[0].prs[0]).toMatchObject({ number: 3, size: 1, lines: 153, by_tool: 900, files: 8, sure: true, zone: "control", meets: [4], tests: { state: "running", partial: false } });
     expect(body.departures.repos[0].prs[0].tests.cats[0]).toMatchObject({ done: 6, total: 7, files: [49, 112] });
     expect(JSON.stringify(body)).not.toContain("secret/path");
     // a reading written before the pull requests were in it
     const before = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [{ repo: "me/app", url: "u", state: "ok", open: 9 }] } });
     expect(before.departures.repos[0].prs).toEqual([]);
+    expect(before.departures.others).toEqual([]);
+  });
+
+  it("names the repositories without a queue, says what is private, and what each pull request lacks", async () => {
+    const steps = { quick: "ok", full: "none", review: "none" };
+    const repo = { repo: "me/app", url: "u", state: "ok", open: 1, private: true, fork: false, seen: ["raw"], merged: [{ number: 7, commit: "abc", minutes: 8 }], prs: [{ number: 3, steps, missing: ["full", "review"], zone: "waiting" }] };
+    const others = [{ repo: "me/old", url: "u", private: false, fork: true, archived: true, pushed_at: "x", open: 0, moved_at: "raw" }];
+    const { departures } = await read({ departures: { at: "x", days: 2, limits: {}, errors: [], repos: [repo], others } });
+    expect(departures.repos[0]).toMatchObject({ private: true, fork: false, merged: [{ number: 7, minutes: 8 }] });
+    expect(departures.repos[0].prs[0]).toMatchObject({ steps, missing: ["full", "review"] });
+    expect(departures.others).toEqual([{ repo: "me/old", url: "u", private: false, fork: true, archived: true, pushed_at: "x", open: 0 }]);
+    expect(JSON.stringify(departures)).not.toContain("raw");
   });
 
   it("never lets the page or a proxy keep the readings", async () => {
@@ -156,7 +189,7 @@ describe("app", () => {
     const body = await read({ inventory });
     expect(JSON.stringify(body)).not.toContain("/srv/wiki");
     expect(JSON.stringify(body)).not.toContain("abc123");
-    expect(body.inventory.units[0]).toEqual({ id: "service:wiki@cluster", name: "wiki", on: "cluster", kind: "service", deployer: "argocd", exposure: "internet", via: "tunnel", stage: null, wanted: { kind: "branch", ref: "HEAD" }, running: { state: "ok", why: "Synced", behind: null, read_hours_ago: null } });
+    expect(body.inventory.units[0]).toEqual({ id: "service:wiki@cluster", name: "wiki", on: "cluster", kind: "service", deployer: "argocd", exposure: "internet", via: "tunnel", stage: null, wanted: { kind: "branch", ref: "HEAD" }, running: { state: "ok", why: "Synced", behind: null, read_hours_ago: null, since: null, was: null } });
     expect(body.inventory.unread).toEqual([{ what: "the NAS", why: "no reader" }]);
   });
 
@@ -187,11 +220,11 @@ describe("app", () => {
   it("finds where that reading is from the environment, then from data/vigie.json", () => {
     const root = mkdtempSync(join(tmpdir(), "vigie-root-"));
     expect(unitsSetting(root, {})).toBeNull();
-    expect(unitsSetting(root, { VIGIE_UNITS: "D:/hub/units.json" })).toEqual({ file: "D:/hub/units.json", maxHours: 6 });
+    expect(unitsSetting(root, { VIGIE_UNITS: ELSEWHERE })).toEqual({ file: ELSEWHERE, maxHours: 6 });
   });
 
   it("shows the ranking another tool wrote, cut down, and tells none set from one it cannot read", async () => {
-    const seen = { key: "a:b", family: "projects", title: "Slow build", measure: "50 min", value: 50, lost_h: 2, goal: null, goal_name: "Ship", item: null, item_status: null, remedy: "Cache it", path: "/home/someone" };
+    const seen = { key: "a:b", family: "projects", title: "Slow build", measure: "50 min", value: 50, lost_h: 2, goal: null, goal_name: "Ship", item: null, item_status: null, remedy: "Cache it", path: "/home/someone" }; // personal:allow, an invented name
     const dir = folder({
       ranking: { v: 1, at: "2026-01-10T06:00:00Z", host: "laptop", window_days: 7, kept: [seen, { ...seen, key: "c", goal: "ms-ship" }], others: [{ ...seen, aside: true }],
         coverage: [{ project: "app", speed: ["CI"], prs: 3 }, { project: "site", speed: [], prs: null }], unread: { Cost: "partial ledger" } },
@@ -218,7 +251,7 @@ describe("app", () => {
     mkdirSync(join(root, "data"));
     writeFileSync(join(root, "data", "vigie.json"), JSON.stringify({ bottlenecks: "data/ranking.json" }));
     expect(bottlenecksFile(root, {})).toBe(join(root, "data/ranking.json"));
-    expect(bottlenecksFile(root, { VIGIE_BOTTLENECKS: "D:/tool/report.json" })).toBe("D:/tool/report.json");
+    expect(bottlenecksFile(root, { VIGIE_BOTTLENECKS: ELSEWHERE })).toBe(ELSEWHERE);
   });
 
   it("says what the last collection failed to read", async () => {

@@ -19,7 +19,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "inventory", "machine", "departures"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "tokens", "inventory", "machine", "departures"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -148,6 +148,21 @@ function lots(l: unknown): Json {
   };
 }
 
+// The deposited secrets by name, and the accesses' ends: no value exists in the reading, and only these fields go on.
+function tokens(t: Json | null): Json | null {
+  if (!t) return null;
+  return {
+    ...pick(t, ["at", "states", "counts", "soon_days", "accesses_set"]),
+    secrets: rows(t.secrets).map((s) => ({
+      ...pick(s, ["repo", "url", "environment", "name", "set_at", "state", "why", "access", "ends", "days", "renew"]),
+      try: s.try && typeof s.try === "object" ? pick(s.try as Json, ["at", "workflow", "url", "refused", "conclusion"]) : null,
+    })),
+    accesses: rows(t.accesses).map((a) => pick(a, ["id", "service", "machine", "ends", "days", "state", "renew", "deposits"])),
+    unread: rows(t.unread).map((u) => pick(u, ["what", "why"])),
+    errors: Array.isArray(t.errors) ? t.errors.map(String) : [],
+  };
+}
+
 // Names of projects and of the commands that change, nothing of a checkout's path.
 const dependencies = (d: Json | null): Json | null =>
   d && {
@@ -174,7 +189,7 @@ function inventory(v: Json | null): Json | null {
     units: rows(v.units).map((u) => ({
       ...pick(u, ["id", "name", "on", "kind", "deployer", "exposure", "via", "stage"]),
       wanted: u.wanted && typeof u.wanted === "object" ? pick(u.wanted as Json, ["kind", "ref"]) : null,
-      running: u.running && typeof u.running === "object" ? pick(u.running as Json, ["state", "why", "behind", "read_hours_ago"]) : null,
+      running: u.running && typeof u.running === "object" ? pick(u.running as Json, ["state", "why", "behind", "read_hours_ago", "since", "was"]) : null,
     })),
     undeclared: rows(v.undeclared).map((u) => pick(u, ["name", "on", "state", "why"])),
     unread: rows(v.unread).map((u) => pick(u, ["what", "why"])),
@@ -289,18 +304,27 @@ function planeTests(value: unknown): Json {
 function departures(d: Json | null): Json | null {
   if (!d) return null;
   return {
-    ...pick(d, ["at", "days", "limits", "cost"]),
+    ...pick(d, ["at", "days", "limits", "cost", "sizes", "fast_minutes"]),
     repos: rows(d.repos).map((r) => ({
-      ...pick(r, ["repo", "url", "state", "open", "read", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h"]),
+      ...pick(r, ["repo", "url", "state", "open", "read", "drafts", "conflicts", "crossing", "opened", "closed", "lead", "tests", "tests_unread", "empty_h", "private", "fork", "read_at"]),
+      merged: rows(r.merged).map((m) => ({ number: Number(m.number), minutes: typeof m.minutes === "number" ? m.minutes : null })),
       why: Array.isArray(r.why) ? r.why.map(String) : [],
       prs: rows(r.prs).map((p) => ({
-        ...pick(p, ["number", "title", "opened_at", "state", "zone"]),
+        ...pick(p, ["number", "title", "opened_at", "head", "state", "zone", "size", "lines", "by_tool", "files", "sure", "steps", "prototype"]),
+        missing: Array.isArray(p.missing) ? p.missing.map(String) : null,
         meets: Array.isArray(p.meets) ? p.meets.map(Number) : [],
         tests: planeTests(p.tests),
       })),
     })),
+    others: rows(d.others).map((r) => pick(r, ["repo", "url", "private", "fork", "archived", "pushed_at", "open"])),
     errors: Array.isArray(d.errors) ? d.errors.map(String) : [],
   };
+}
+
+// The pull requests of the last board, "owner/name#7" to the commit it showed. Only those said not to be a
+// prototype can be merged: a reading that does not say it, an older one, offers none.
+export function headsOf(dir: string): Map<string, string> {
+  return new Map(rows(load(join(dir, "departures.json"))?.repos).flatMap((r) => rows(r.prs).filter((p) => p.prototype === false).map((p) => [`${String(r.repo)}#${Number(p.number)}`, String(p.head ?? "")] as [string, string])));
 }
 
 export function readings(dir: string, units: UnitsSetting | null = null, now: number = Date.now(), ranking: string | null = null): Json {
@@ -323,6 +347,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     sessions: sessions(raw.sessions),
     dependencies: dependencies(raw.dependencies),
     engine: raw.engine && pick(raw.engine, ["at", "repo", "branch", "days", "guards", "main", "errors"]),
+    tokens: tokens(raw.tokens),
     inventory: inventory(raw.inventory),
     machine: machine(raw.machine),
     bottlenecks: bottlenecks(ranking),
