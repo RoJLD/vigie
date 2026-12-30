@@ -175,9 +175,38 @@ const dependencies = (d: Json | null): Json | null =>
 
 // What should run and whether it does (vigie.inventory/v1). Names of units and machines, never an address: the
 // collector prints none, and only the fields a row shows are kept.
-function inventory(v: Json | null): Json | null {
+// A unit's place among its repository's versions: the newest version the publications reading holds for the repository
+// the unit names (`source`, a hub's reading gives it), and the version whose commit is the one that runs. Only plain
+// version tags count (v1.2.0): a product's own family (kit-v1.2.0) is not the version of every unit of its repository.
+// `running`: a tag, null when the commit that runs is no version, absent when the reading does not say which commit runs.
+const PLAIN_VERSION = /^v?\d+\.\d+\.\d+$/;
+const MIN_COMMIT = 7;
+function unitVersion(u: Json, byRepo: Map<string, Json[]>): Json | null {
+  const versions = typeof u.source === "string" ? byRepo.get(u.source.toLowerCase()) : undefined;
+  if (!versions || !versions.length) return null;
+  const run = u.running && typeof u.running === "object" ? (u.running as Json) : {};
+  const revision = typeof run.revision === "string" && run.revision ? run.revision : null;
+  // A units reading may cut the commit short (a hub's writes ten characters), the publications reading writes it whole:
+  // the same commit when one begins with the other. Under MIN_COMMIT characters nothing is said, two commits could match.
+  const known = revision && /^[0-9a-f]+$/i.test(revision) && revision.length >= MIN_COMMIT ? revision.toLowerCase() : null;
+  const at = known ? versions.find((v) => { const c = String(v.commit).toLowerCase(); return c.length >= MIN_COMMIT && (c.startsWith(known) || known.startsWith(c)); }) : undefined;
+  return { newest: versions[0]?.tag ?? null, ...(known ? { running: at ? at.tag : null } : {}) };
+}
+
+function versionsByRepo(p: Json | null): Map<string, Json[]> {
+  const out = new Map<string, Json[]>();
+  for (const r of rows(p?.repos)) {
+    const plain = rows(r.versions).filter((v) => PLAIN_VERSION.test(String(v.tag)) && typeof v.commit === "string")
+      .sort((a, b) => (Date.parse(String(b.date)) || 0) - (Date.parse(String(a.date)) || 0));
+    if (typeof r.repo === "string" && plain.length) out.set(r.repo.toLowerCase(), plain);
+  }
+  return out;
+}
+
+function inventory(v: Json | null, published: Json | null = null): Json | null {
   if (!v) return null;
   const own = v.inventory && typeof v.inventory === "object" ? (v.inventory as Json) : {};
+  const byRepo = versionsByRepo(published);
   return {
     at: v.at,
     machine: v.machine ?? null,
@@ -190,6 +219,7 @@ function inventory(v: Json | null): Json | null {
       ...pick(u, ["id", "name", "on", "kind", "deployer", "exposure", "via", "stage"]),
       wanted: u.wanted && typeof u.wanted === "object" ? pick(u.wanted as Json, ["kind", "ref"]) : null,
       running: u.running && typeof u.running === "object" ? pick(u.running as Json, ["state", "why", "behind", "read_hours_ago", "since", "was"]) : null,
+      ...(unitVersion(u, byRepo) ? { version: unitVersion(u, byRepo) } : {}),
     })),
     undeclared: rows(v.undeclared).map((u) => pick(u, ["name", "on", "state", "why"])),
     unread: rows(v.unread).map((u) => pick(u, ["what", "why"])),
@@ -366,6 +396,8 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
   const elsewhere = unitsFrom(units, now);
   if (elsewhere) raw.inventory = { ...elsewhere, from: "hub" };
   const tower = raw.tower;
+  // optional, and read once: the flights board shows it, and the units are placed among its versions
+  const published = load(join(dir, "publications.json"));
   return {
     at: tower ? tower.at : null,
     cats: CATEGORIES,
@@ -382,11 +414,11 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     dependencies: dependencies(raw.dependencies),
     engine: raw.engine && pick(raw.engine, ["at", "repo", "branch", "days", "guards", "main", "errors"]),
     tokens: tokens(raw.tokens),
-    inventory: inventory(raw.inventory),
+    inventory: inventory(raw.inventory, published),
     machine: machine(raw.machine),
     bottlenecks: bottlenecks(ranking),
     departures: departures(raw.departures),
-    publications: publications(load(join(dir, "publications.json"))),
+    publications: publications(published),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };
