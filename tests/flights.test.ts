@@ -43,7 +43,7 @@ describe("the publications reading, as the page gets it", () => {
   const ask = async (publications: unknown) => {
     const dir = mkdtempSync(join(tmpdir(), "vigie-"));
     if (publications) writeFileSync(join(dir, "publications.json"), JSON.stringify(publications));
-    return (await (await createApp({ readings: dir }).request("/api/readings")).json()) as { publications: { repos: { repo: string; versions: Record<string, unknown>[] }[] } | null; missing: string[] };
+    return (await (await createApp({ readings: dir, units: null }).request("/api/readings")).json()) as { publications: { repos: { repo: string; versions: Record<string, unknown>[] }[] } | null; missing: string[] };
   };
 
   it("is null when the collector has not run, and is no missing reading", async () => {

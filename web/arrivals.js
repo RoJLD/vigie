@@ -71,14 +71,61 @@ const wantedText = (/** @type {any} */ w) => !w || !w.kind || w.kind === "unknow
 
 export function arrivalsBoard() {
   const el = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+  const keep = (/** @type {string} */ k, /** @type {string} */ v) => { try { localStorage.setItem(k, v); } catch { /* not kept */ } };
+  const kept = (/** @type {string} */ k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  // The same reading as a table, or as a port in 3D (port.js, loaded only when it is asked for).
+  let view = kept("vigie.arrivals.view") === "port" ? "port" : "table", wired = false, failed = "";
+  let moving = kept("vigie.port.move") !== "no" && !(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  /** @type {any} */ let three = null; /** @type {Promise<any> | null} */ let loading = null; /** @type {[any, any]} */ let last = [null, null];
+  async function show() {
+    const on = view === "port";
+    el("arrv-table").setAttribute("aria-pressed", String(!on));
+    el("arrv-port").setAttribute("aria-pressed", String(on));
+    el("arrmove").setAttribute("aria-pressed", String(moving));
+    el("arrquays").hidden = on;
+    el("arrport").hidden = el("arrcam").hidden = !on;
+    if (!on) return;
+    if (!three) {
+      el("arrwait").hidden = false;
+      try {
+        const module = "/port.js"; // served by the app; no file of that path for a type checker to find
+        loading ||= import(module);
+        const { port } = await loading;
+        if (view !== "port" || three) return;
+        three = port(el("arrstage"), { describedBy: "arrkeys" });
+        three.move(moving);
+      } catch {
+        // no WebGL, or the module did not load: the table says the same
+        view = "table"; failed = " Le port en 3D ne s'ouvre pas sur cet appareil : le tableau donne la même chose.";
+        el("arrnote").textContent += failed;
+        await show();
+        return;
+      } finally { el("arrwait").hidden = true; }
+    }
+    three.draw(last[0], last[1]);
+  }
+  function wire() {
+    if (wired) return;
+    wired = true;
+    const choose = (/** @type {string} */ v) => { view = v; keep("vigie.arrivals.view", v); void show().then(() => { if (v === "port" && three) three.focus(); }); };
+    el("arrv-table").onclick = () => choose("table");
+    el("arrv-port").onclick = () => choose("port");
+    el("arrwhole").onclick = () => three && three.whole();
+    el("arrabove").onclick = () => three && three.above();
+    el("arrin").onclick = () => three && three.zoom(0.8);
+    el("arrout").onclick = () => three && three.zoom(1.25);
+    el("arrmove").onclick = () => { moving = !moving; keep("vigie.port.move", moving ? "yes" : "no"); el("arrmove").setAttribute("aria-pressed", String(moving)); if (three) three.move(moving); };
+  }
   return {
-    /** @param {any} reading */
-    draw(reading) {
+    /** @param {any} reading @param {any} [publications] the versions that left, for the port's planes */
+    draw(reading, publications = null) {
       const panel = el("arrivals");
       if (!panel) return;
       const list = quays(reading);
       panel.hidden = !list.length;
       if (!list.length) return;
+      last = [reading, publications];
+      wire();
       const now = Date.now();
       const read = list.filter((q) => q.read), unread = list.filter((q) => !q.read);
       const moved = read.reduce((n, q) => n + q.changed, 0);
@@ -106,7 +153,8 @@ export function arrivalsBoard() {
       }).join("");
       el("arrnote").textContent = (unread.length ? `Quais non lus : ${unread.map((q) => `${q.machine} (${q.rows.length})`).join(", ")}. ` : "") +
         `« Vu ainsi » est la date du premier relevé qui a vu cet état, pas l'instant du changement. ` +
-        (reading.from === "hub" ? "État calculé par le hub." : "État calculé par la collecte de Vigie, qui ne date pas les changements.");
+        (reading.from === "hub" ? "État calculé par le hub." : "État calculé par la collecte de Vigie, qui ne date pas les changements.") + failed;
+      void show();
     },
   };
 }
