@@ -6,7 +6,7 @@ Without --config and --out it reads data/collect.json and writes data/readings, 
 is out of git, so neither a personal setting nor a real reading enters the repository.
 
 coverage.py first (the tower and the security view read which repos have a CI that says nothing), then tower.py, departures.py (it reads tower.json),
-release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), dependencies.py, engine.py, inventory_state.py,
+release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), dependencies.py, engine.py, tokens.py, inventory_state.py,
 machine_state.py, runner_load.py and security_posture.py (it reads coverage.json; about three minutes for the two: --fast skips them and the app keeps
 their last reading), then the standalone page again so that it shows the readings of one pass.
 --auto is what a schedule runs (schedule.py): the pull requests, the sessions and the rest each time; the CI
@@ -41,7 +41,7 @@ def steps_of(mode: str, out: Path, now: float) -> list[list[str]]:
     """The scripts of one pass. mode: full, fast, or auto. In auto the three readings that cost the most calls (the
     CI coverage, the CI load, the security posture) are read again only once one of them is old or missing: an
     hourly pass then reads the pull requests, the sessions and the rest against the coverage map it already has."""
-    fast = [["tower.py"], ["departures.py"], ["release_train.py"], ["ops_state.py"], ["sessions.py"], ["dependencies.py"], ["engine.py"],
+    fast = [["tower.py"], ["departures.py"], ["release_train.py"], ["ops_state.py"], ["sessions.py"], ["dependencies.py"], ["engine.py"], ["tokens.py"],
             ["inventory_state.py"], ["machine_state.py"]]
     slow = mode == "full"
     if mode == "auto":
