@@ -14,7 +14,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 | View | Question it answers |
 |---|---|
 | Aujourd'hui | How many things wait for me (the Console lists them), what can go now, what is wrong |
-| Flux | From written code to running code, stage by stage; the departures board (which repository is stuck, whether its tests lack room or it has grown heavy, and where each pull request's tests are: a table, or an airport in 3D); then repo by repo (sorted, filtered: made for many repos) |
+| Flux | From written code to running code, stage by stage; the departures board (which repository is stuck, whether its tests lack room or it has grown heavy, and where each pull request's tests are: a table, or an airport in 3D); the arrivals board (one quay per machine, one line per unit: what runs against what should, and since when a reading saw it so); then repo by repo (sorted, filtered: made for many repos) |
 | Goulots | What slows the most, in order, with a remedy and who carries it: another tool's ranking, when one is set |
 | Sessions | Who works on what right now, which repository the agents crowd, how many things wait for me |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
@@ -23,6 +23,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 | Moteur | The engine many projects call: its release, what its guards did this week, who calls it, its health |
 | CI | What the CI really checks per repo, and its load over 7 days |
 | Sécurité | The protections in place per repo, against the owner's security matrix |
+| Jetons | Each secret deposited on GitHub: where, since when, until when, and whether its last use was refused. Never a value |
 | Exploitation | Merged but applied here? Backups, the cluster, the open alerts |
 | Machine | How loaded this computer is, which test runs work, look stuck or have lost their starter, what weighs the most |
 | Inventaire | What is supposed to run and where, whether it does, the units reached from outside first |
@@ -33,22 +34,27 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 **The collectors alone**, with Python 3.12 and nothing else to install: they write the readings and one standalone
 page per reading (`data/readings/index.html` for the pull requests). See « The collectors » below.
 
-**The app**, with its views, its look and its installation on a computer. Its page and server are built on a kit
-that is not published: this repository holds the app's own code (`src/`, `web/`, `collect/`) and names the kit it
-takes (`kit.json`), never the kit's files (`.gitignore`'s block). So today the app installs only where that kit can be
-reached:
+**The app**, with its views, its look and its installation on a computer. Its page and server are built on
+a public kit, [app-kit](https://github.com/RoJLD/app-kit): this repository holds the app's own code (`src/`, `web/`,
+`collect/`) and names the kit it takes (`kit.json`), never the kit's files (`.gitignore`'s block). With Node 24, pnpm and git:
 
 ```powershell
-node setup.mjs --kit <the kit's folder or git address>            # the plan
-node setup.mjs --kit <the kit's folder or git address> --apply    # lays the kit out of git, installs, builds
-node tools/app.mjs open                                           # http://127.0.0.1:8940/
+node setup.mjs                    # the plan
+node setup.mjs --apply            # lays the kit out of git, installs, builds
+node tools/app.mjs open           # http://127.0.0.1:8940/
 pnpm test; pnpm typecheck; pnpm lint
 ```
+
+Set up before 2026-12-29, from another address of the kit? Once: `node tools/app.mjs stop`, `git pull`,
+`node setup.mjs --apply`. Then `node tools/app.mjs update` works as before.
+
+Started without the hub, the app asks GitHub for a new version when it starts, then once a day. It takes nothing by itself:
+its page says what is new, with a button, « Mettre à jour et relancer », on that computer.
 
 ## Where the readings come from
 
 Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json`, `ops.json`,
-`sessions.json`, `dependencies.json`, `engine.json`, `inventory.json`, `machine.json` and `departures.json` in one folder, the first of
+`sessions.json`, `dependencies.json`, `engine.json`, `tokens.json`, `inventory.json`, `machine.json` and `departures.json` in one folder, the first of
 (`publications.json`, each version and whether it is really out, is written there too and shown by no page yet:
 [docs/collect/PUBLICATIONS.md](docs/collect/PUBLICATIONS.md)):
 
@@ -77,6 +83,11 @@ and keeps nothing of it. The Console is looked for at `http://127.0.0.1:8930/`, 
 or in `console` of `data/vigie.json`. When it does not answer, the page says so and shows « ? », never zero.
 
 The figure is the Console's own, so it covers what the Console covers: the one project it is set to read.
+
+## Asking for merges
+
+On this machine only, and off by default: pick pull requests on the departures board, read a preview, confirm. Vigie
+writes the request in a folder and merges nothing; another tool does it. `docs/MERGES.md` has the setting and the files.
 
 ## The collectors
 

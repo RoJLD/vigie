@@ -2,8 +2,9 @@
 // Nothing here calls a code host. The readings name private repositories, so the page keeps none of them on the device:
 // with the server off it says so and shows nothing old.
 import { departuresBoard } from "/departures.js";
+import { arrivalsBoard } from "/arrivals.js";
 
-const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", inventory: "l'inventaire", machine: "la charge de la machine", departures: "le tableau des départs", bottlenecks: "le classement des goulots" };
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", tokens: "les jetons", inventory: "l'inventaire", machine: "la charge de la machine", departures: "le tableau des départs", bottlenecks: "le classement des goulots" };
 
 // What went wrong in the last collection, in sentences: empty when nothing did.
 const passAt = (s) => new Date(s).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
@@ -453,9 +454,34 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
   });
   render();
 
+  // the tokens: where each is deposited, since when, its end, and what its last use said (collect/tokens.py)
+  (function () {
+    const T = D.tokens;
+    if (!T) return;
+    document.getElementById('tok-panel').hidden = false;
+    const COLOR = {refused: '--v-phantom', expired: '--v-phantom', soon: '--c-hold', failed: '--c-hold', untried: '--c-draft', unknown: '--c-draft', endless: '--c-draft', ok: '--c-free', auto: '--c-free'};
+    const label = Object.fromEntries(T.states), ACC = {expired: 'Terminé', soon: 'À renouveler', unknown: 'Fin inconnue', endless: 'Sans fin', ok: 'Valable', auto: 'Se renouvelle seul'};
+    const day = s => new Date(String(s).length === 10 ? s + 'T12:00:00' : s).toLocaleDateString('fr-FR', {dateStyle: 'medium'});
+    const mark = (k, words, why) => `<span title="${esc(why || '')}" style="white-space:nowrap"><i class="dkey" style="background:var(${COLOR[k] || '--c-draft'})"></i>${esc(words)}</span>`;
+    const end = r => (r.ends === 'never' ? 'sans fin' : r.ends ? `${esc(day(r.ends))}<div class="meta">${r.days < 0 ? 'passée' : r.days === 0 ? 'aujourd’hui' : `dans ${esc(r.days)} j`}</div>` : '<span class="meta">inconnue</span>') +
+      (r.renew ? ` <a href="${href(r.renew)}" target="_blank" rel="noopener">Où le renouveler</a>` : '');
+    const c = T.counts || {}, n = T.secrets.length, bad = (c.refused || 0) + (c.expired || 0);
+    document.getElementById('toksum').textContent = !n ? 'Aucun secret trouvé dans les dépôts lus.' :
+      `${n} secret${n > 1 ? 's' : ''} déposé${n > 1 ? 's' : ''}` + (bad ? `, dont ${bad} refusé${bad > 1 ? 's' : ''} ou terminé${bad > 1 ? 's' : ''}` : ', aucun refus vu') + (c.untried ? `, ${c.untried} pas encore essayé${c.untried > 1 ? 's' : ''} depuis le dépôt` : '') + '.';
+    document.getElementById('tokgrid').innerHTML = !n ? '' : '<tr><th>État</th><th>Secret</th><th>Où</th><th>Déposé le</th><th>Dernier essai</th><th>Fin</th></tr>' + T.secrets.map(s =>
+      `<tr><td>${mark(s.state, label[s.state] || s.state, s.why)}</td><td><b>${esc(s.name)}</b><div class="meta">${esc(s.why)}</div></td>` +
+      `<td><a href="${href(s.url)}" target="_blank" rel="noopener">${esc(short(s.repo))}</a>${s.environment ? `<div class="meta">environnement ${esc(s.environment)}</div>` : ''}</td><td data-l="Déposé le">${esc(day(s.set_at))}</td>` +
+      `<td data-l="Dernier essai">${s.try ? `<a href="${href(s.try.url)}" target="_blank" rel="noopener">${esc(s.try.workflow)}</a><div class="meta">${esc(passAt(s.try.at))}</div>` : '<span class="meta">aucun vu</span>'}</td><td data-l="Fin">${end(s)}</td></tr>`).join('');
+    document.getElementById('accgrid').innerHTML = !T.accesses.length ? '' : '<tr><th>État</th><th>Accès</th><th>Service</th><th>Machine</th><th>Fin</th><th>Dépôts reliés</th></tr>' + T.accesses.map(a =>
+      `<tr><td>${mark(a.state, ACC[a.state] || a.state)}</td><td><b>${esc(a.id)}</b></td><td data-l="Service">${esc(a.service)}</td><td data-l="Machine">${esc(a.machine)}</td><td data-l="Fin">${end(a)}</td><td data-l="Dépôts reliés">${a.deposits ? esc(a.deposits) : '<span class="zero">·</span>'}</td></tr>`).join('');
+    document.getElementById('tokmeta').textContent = (T.accesses_set ? '' : 'Aucune liste d’accès n’est réglée (tokens.accesses) : les fins ne sont pas connues. ') +
+      (T.errors.length ? T.errors.join(' ; ') + '. ' : '') + (T.unread.length ? 'Non lu : ' + T.unread.map(u => `${u.what} (${u.why})`).join(' ; ') + '. ' : '') +
+      'Vigie ne voit jamais la valeur d’un jeton. Un refus se lit dans le journal du dernier job qui l’utilise ; si ce job emploie plusieurs accès, le refus peut venir d’un autre.';
+  })();
+
   // ---- the app: navigation, home, flow
   (function () {
-    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["goulots", "Goulots"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["exploitation", "Exploitation"], ["machine", "Machine"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["goulots", "Goulots"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["jetons", "Jetons"], ["exploitation", "Exploitation"], ["machine", "Machine"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
     const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
     const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
     const n = cats => rows.filter(r => cats.includes(r.cat)).length;
@@ -471,15 +497,16 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
     // navigation
     const nav = document.getElementById('nav');
-    const badge = {pr: [n(HELD.concat(READY)), false], 'aujourd-hui': [sum(Object.values(holds)), true], releases: [wag.length, false],
+    const T = D.tokens, tokBad = T ? sum(['refused', 'expired', 'soon'].map(k => (T.counts || {})[k] || 0)) : 0;
+    const badge = {jetons: [tokBad, true], pr: [n(HELD.concat(READY)), false], 'aujourd-hui': [sum(Object.values(holds)), true], releases: [wag.length, false],
       ci: [phantom, phantom > 0], exploitation: [alerts + late.length, false], inventaire: [D.inventory && D.inventory.counts ? D.inventory.counts.exposed_not_ok || 0 : 0, true], sessions: [D.sessions && D.sessions.counts ? D.sessions.counts.live || 0 : 0, false], securite: [D.security ? sum(D.security.repos.map(r => r.alerts)) : 0, false]};
     nav.innerHTML = '<div class="brand">' + esc(D.title) + '</div>' + VIEWS.map(([k, l]) => {
       const b = badge[k]; return `<a href="#${k}" data-nav="${k}">${esc(l)}${b && b[0] ? `<span class="badge${b[1] ? ' hot' : ''}">${b[0]}</span>` : ''}</a>`; }).join('');
     // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
     // photograph taken by the collectors, so an old one is said old, never shown as the present.
     const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
-      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at, machine: D.machine && D.machine.at, bottlenecks: D.bottlenecks && D.bottlenecks.at, departures: D.departures && D.departures.at};
-    const USES = {flux: ['tower', 'release_train', 'ops', 'departures'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory'], machine: ['machine'], goulots: ['bottlenecks']};
+      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at, machine: D.machine && D.machine.at, tokens: T && T.at, bottlenecks: D.bottlenecks && D.bottlenecks.at, departures: D.departures && D.departures.at};
+    const USES = {flux: ['tower', 'release_train', 'ops', 'departures', 'inventory'], pr: ['tower'], releases: ['release_train'], ci: ['coverage', 'runners'], securite: ['security'], jetons: ['tokens'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory'], machine: ['machine'], goulots: ['bottlenecks']};
     const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
     const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
     const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
@@ -518,7 +545,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       `<div class="card" style="border-top-color:var(--v-phantom)"><h3>Ce qui cloche</h3><ul class="lead">` +
         (phantom ? li(phantom, 'dépôts dont l’hébergeur refuse de lancer la CI') : '') + (late.length ? li(late.length, 'dépôts fusionnés mais pas appliqués ici') : '') +
         (alerts ? li(alerts, 'alertes ouvertes du moteur') : '') + (gapsBackup ? li(gapsBackup, 'manques dans les sauvegardes') : '') +
-        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a></div>`;
+        (tokBad ? li(tokBad, tokBad > 1 ? 'jetons refusés ou à renouveler' : 'jeton refusé ou à renouveler') : '') +
+        `</ul><a class="go" href="#ci">Voir la CI</a> <a class="go" href="#exploitation" style="margin-top:0">Voir l'exploitation</a>${tokBad ? ' <a class="go" href="#jetons" style="margin-top:0">Voir les jetons</a>' : ''}</div>`;
     const blind = unread.map(u => u.name + ' (source non lue)').concat(
       (D.missing || []).map(m => 'le relevé « ' + (FILES[m] || m) + ' » (absent)'),
       old.map(k => 'le relevé « ' + FILES[k] + ' » (vieux de ' + ago(hours(k)) + ')'),
@@ -545,6 +573,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     const board = departuresBoard({ short: sh });
     board.draw(D.departures);
     window.addEventListener('hashchange', () => board.open(true));
+    // flow: the arrivals board, what runs on each machine against what should (arrivals.js)
+    arrivalsBoard().draw(D.inventory);
 
     // flow: one line per repo
     const per = {};
@@ -570,7 +600,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
     // The page follows the collectors: each minute it tells the ages again and asks its server whether a reading
     // changed. A new reading reloads the page on the same view; a server that does not answer changes nothing here.
-    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at, d.inventory && d.inventory.at, d.machine && d.machine.at, d.bottlenecks && d.bottlenecks.at].join('|');
+    const stamp = d => [d.at, d.coverage && d.coverage.at, d.train && d.train.at, d.runners && d.runners.at, d.security && d.security.at, d.ops && d.ops.at, d.sessions && d.sessions.at, d.dependencies && d.dependencies.at, d.engine && d.engine.at, d.inventory && d.inventory.at, d.machine && d.machine.at, d.tokens && d.tokens.at, d.bottlenecks && d.bottlenecks.at].join('|');
     const seen = stamp(D);
     let depSeen = D.departures && D.departures.at;
     setInterval(() => {
@@ -661,3 +691,7 @@ import("/kit/push.js")
 // An app that uses an AI lets its owner choose who provides it the same way: createAiChoice on the server
 // (vendor/hub-web-kit/README.md, « The choice of a provider »), then mountAiChoice("#ai") from /kit/ai-choice.js here.
 import("/kit/alerts.js").then(({ mountAlerts }) => mountAlerts("#alerts")).catch(() => undefined);
+
+// A version that is out (the kit's ADR-2026-12-26-kit-update-notice): a band at the top, its news, « Mettre à jour et relancer ».
+// The kit's server looks for it; nothing shows when the hub opens the app.
+import("/kit/update.js").then(({ mountUpdate }) => mountUpdate({ app: "Vigie" })).catch(() => undefined);

@@ -94,7 +94,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(self.states(table, table, own=50), {})
 
     def test_no_command_line_reaches_the_reading(self):
-        table = {30: proc(999, 300, "python -m pytest /home/someone/private")}
+        table = {30: proc(999, 300, "python -m pytest /home/someone/private")}  # personal:allow, an invented name
         doc = ms.reading([], ms.runs_of(table, table, T, ST), ST, NOW, "laptop")
         self.assertNotIn("someone", json.dumps(doc))
         self.assertEqual(doc["counts"], {"alone": 1, "stuck": 0, "working": 0})
