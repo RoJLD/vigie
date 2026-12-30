@@ -57,7 +57,7 @@ leaves as a jet with a trail, as long as its own plane: it is only known to be f
 The hall is as long as the tests last, the strip behind it as long as 1 run in 10 waits. Hovering, clicking or the arrow
 keys say the tests by category. The table says the same under each line.
 The airport needs WebGL: without it the table stays. Its library (`web/vendor/three-0.187.0.js`, MIT) is loaded only
-when the view is opened; `docs/VENDOR.md` says how that file is made.
+when the view is opened; `docs/VENDOR.md` says how that file is made. Scrolled out of the frame, it draws nothing.
 
 The plane says how big the pull request is to read: its lines changed, added and removed, without those of the files a
 tool writes (`generated`: lock files, `vendor/`, `dist/`, pictures, snapshots).

@@ -7,6 +7,7 @@
 // one hangar per repository without a pull request. Past two dozen repositories the lanes stand in several rows, one
 // behind the other (parking.js, banks), so that each stays wide enough to be read.
 import * as THREE from "/vendor/three-0.187.0.js";
+import { onScreen } from "/onscreen.js";
 import { banks, park } from "/parking.js";
 import { jet, merge, planes as planeKinds } from "/planes.js";
 
@@ -495,7 +496,8 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
     window.requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (document.hidden || !stage.offsetParent || !world) return;
+    // nothing is drawn while the airport is out of the frame, and what was moving goes on once it is back
+    if (document.hidden || !stage.offsetParent || !world || !eye.seen()) return;
     if (goal) {
       let on = false;
       for (const k in goal) { const gap = goal[k] - V[k]; if (Math.abs(gap) > 0.004) { V[k] += gap * Math.min(1, dt * 6); on = true; } }
@@ -638,6 +640,7 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
   }
   const watch = new window.ResizeObserver(resize);
   watch.observe(stage);
+  const eye = onScreen(stage, () => { dirty = true; });
   canvas.addEventListener("webglcontextrestored", () => { dirty = true; });
   window.requestAnimationFrame(frame);
 
@@ -689,6 +692,6 @@ export function airport(stage, { label, tip, onPick, onQuiet = () => {}, onAdd =
     zoom(k) { touched = true; go({ d: V.d * k }); },
     move(on) { moving = on; if (!on && ghosts) { flying = []; ghosts.count = 0; build(); mark(); } dirty = true; },
     focus() { canvas.focus(); },
-    end() { dead = true; watch.disconnect(); renderer.dispose(); },
+    end() { dead = true; watch.disconnect(); eye.end(); renderer.dispose(); },
   };
 }
