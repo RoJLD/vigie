@@ -77,7 +77,7 @@ The Goulots view shows a ranking of bottlenecks written by another tool: name it
 
 ## What waits for you
 
-Vigie shows how many things wait for you and a link; the [Console](https://github.com/RoJLD/hub-console) lists them.
+Vigie shows how many things wait for you and a link; the Console, another app, lists them.
 Vigie's server asks the Console for its figure (`GET /api/waiting`) each time a page is opened and each minute after,
 and keeps nothing of it. The Console is looked for at `http://127.0.0.1:8930/`, or at the address in `VIGIE_CONSOLE`,
 or in `console` of `data/vigie.json`. When it does not answer, the page says so and shows « ? », never zero.

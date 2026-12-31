@@ -35,6 +35,7 @@ collect/config.json
 /tests/portable.test.ts
 /tests/push.test.ts
 /tests/pwa.test.ts
+/tests/states.test.ts
 /tools/
 /tsconfig.json
 /ui/
