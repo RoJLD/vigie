@@ -3,6 +3,7 @@
 import unittest
 
 import security_posture as sp
+import workflow_file
 
 D = sp.DEFAULTS
 
@@ -13,6 +14,14 @@ def facts(**kw):
             "unlocked": [], "workflows": [{"file": "ci.yml", "unpinned": [], "faults": []}], "protected": True,
             "policy": "SECURITY.md"}
     return {**base, **kw}
+
+
+def unpinned(text):
+    return sp.unpinned_actions(workflow_file.read(text))
+
+
+def faults(text):
+    return sp.workflow_faults(workflow_file.read(text))
 
 
 def state(check, **kw):
@@ -52,18 +61,77 @@ class Locks(unittest.TestCase):
 
 class Workflows(unittest.TestCase):
     def test_an_action_named_by_a_tag_is_not_pinned(self):
-        text = ("steps:\n  - uses: actions/checkout@v4\n"
+        text = ("jobs:\n a:\n  steps:\n  - uses: actions/checkout@v4\n"
                 "  - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0\n"
                 "  - uses: ./.github/actions/local\n  - uses: docker://alpine@sha256:abc\n  - uses: docker://alpine:3\n")
-        self.assertEqual(sp.unpinned_actions(text), ["actions/checkout@v4", "docker://alpine:3"])
+        self.assertEqual(unpinned(text), ["actions/checkout@v4", "docker://alpine:3"])
 
     def test_a_workflow_that_bounds_its_token(self):
-        self.assertEqual(sp.workflow_faults("on: push\npermissions:\n  contents: read\njobs: {}\n"), [])
-        self.assertEqual(sp.workflow_faults("on: push\njobs: {}\n"), ["sans bloc permissions"])
+        self.assertEqual(faults("on: push\npermissions:\n  contents: read\njobs: {}\n"), [])
+        self.assertEqual(faults("on: push\njobs: {}\n"), ["sans bloc permissions"])
 
     def test_pull_request_target_is_named(self):
-        self.assertIn("pull_request_target", sp.workflow_faults("on:\n  pull_request_target:\npermissions: {}\n"))
-        self.assertIn("pull_request_target", sp.workflow_faults("on: [push, pull_request_target]\npermissions: {}\n"))
+        self.assertIn("pull_request_target", faults("on:\n  pull_request_target:\npermissions: {}\n"))
+        self.assertIn("pull_request_target", faults("on: [push, pull_request_target]\npermissions: {}\n"))
+
+
+    def test_a_reusable_workflow_is_an_action_too_and_a_comment_is_none(self):
+        text = "jobs:\n  a:\n    uses: me/ci/.github/workflows/x.yml@main\n  b:\n    steps:\n      # - uses: a/b@v1\n      - run: |\n          uses: c/d@v1\n"
+        self.assertEqual(unpinned(text), ["me/ci/.github/workflows/x.yml@main"])
+
+    def test_each_job_is_bounded_by_the_workflow_or_by_itself(self):
+        a, b = "  a:\n    permissions:\n      contents: read\n", "  b:\n    steps: []\n"
+        self.assertEqual(faults("on: push\njobs:\n" + a), [])
+        self.assertEqual(faults("on: push\njobs:\n" + a + b), ["un job sans bloc permissions"])
+        self.assertEqual(faults("on: push\njobs:\n" + b), ["sans bloc permissions"])
+        self.assertEqual(faults("on: push\npermissions: {contents: read}\njobs:\n" + a + b), [])
+        self.assertEqual(faults("on: push\n# permissions: read-all\njobs:\n" + b), ["sans bloc permissions"])
+
+    def test_write_all_on_one_job_is_a_fault(self):
+        self.assertEqual(faults("permissions: {}\njobs:\n  a:\n    permissions: write-all\n"), ["permissions write-all"])
+
+    def test_a_step_that_names_the_trigger_is_not_triggered_by_it(self):
+        self.assertEqual(faults("on: push\npermissions: {}\njobs:\n  a:\n    steps:\n      - run: |\n          pull_request_target\n"), [])
+
+    def test_a_file_not_understood_is_unread(self):
+        for text in (None, "", "jobs: *all\n", "on: push\n\tjobs: {}\n"):
+            self.assertTrue(sp.workflow_row("ci.yml", text).get("unread"), text)
+
+
+class Branch(unittest.TestCase):
+    PR = {"required_pull_request_reviews": {"required_approving_review_count": 0}, "allow_force_pushes": {"enabled": False}}
+    RULES = [{"type": "pull_request"}, {"type": "non_fast_forward"}]
+
+    def test_what_the_classic_setting_lets_through(self):
+        self.assertEqual(sp.classic_missing(self.PR), [])
+        self.assertEqual(sp.classic_missing({**self.PR, "allow_force_pushes": {"enabled": True}}), ["une poussée forcée"])
+        self.assertEqual(sp.classic_missing({"required_status_checks": {"strict": True}}), ["une poussée directe"])
+        self.assertEqual(sp.classic_missing({"lock_branch": {"enabled": True}}), [])
+
+    def test_a_refusal_is_not_an_absence(self):
+        self.assertEqual(sp.classic_protection(1, '{"message":"Branch not protected","status":"404"}'), {})
+        self.assertIsNone(sp.classic_protection(1, '{"message":"Not Found","status":"404"}'))
+        self.assertIsNone(sp.classic_protection(1, ""))
+        self.assertEqual(sp.classic_protection(0, '{"lock_branch":{"enabled":false}}'), {"lock_branch": {"enabled": False}})
+
+    def test_the_two_settings_add_up(self):
+        self.assertEqual(sp.branch_reading(self.PR, []), (True, []))
+        self.assertEqual(sp.branch_reading({}, self.RULES), (True, []))
+        self.assertEqual(sp.branch_reading({"required_status_checks": {}}, [{"type": "pull_request"}]), (True, []))
+        self.assertEqual(sp.branch_reading({"required_status_checks": {}}, []), (False, ["une poussée directe"]))
+        self.assertEqual(sp.branch_reading({}, []), (False, []))
+
+    def test_half_read_is_unknown_unless_that_half_closes_everything(self):
+        self.assertEqual(sp.branch_reading(None, self.RULES), (True, []))
+        self.assertEqual(sp.branch_reading(self.PR, None), (True, []))
+        self.assertEqual(sp.branch_reading(None, [{"type": "pull_request"}]), (None, []))
+        self.assertEqual(sp.branch_reading({}, None), (None, []))
+        self.assertEqual(sp.branch_reading(None, None), (None, []))
+
+    def test_administrators_left_out_are_said(self):
+        cell = sp.cells_of(facts(admins_exempt=True))["branch"]
+        self.assertEqual(cell["state"], "ok")
+        self.assertIn("sauf contre ses administrateurs", cell["why"])
 
 
 class Cells(unittest.TestCase):
@@ -84,6 +152,8 @@ class Cells(unittest.TestCase):
         self.assertEqual(state("secrets", secret_scanning=None, ci_secret_scan="runs"), "ok")
         self.assertEqual(state("secrets", secret_scanning=None, ci_secret_scan="phantom"), "gap")
         self.assertEqual(state("secrets", secret_scanning=None, ci_secret_scan=None), "unknown")
+        self.assertEqual(state("secrets", secret_scanning="disabled", ci_secret_scan="unknown"), "unknown")
+        self.assertEqual(state("secrets", secret_scanning="enabled", ci_secret_scan="unknown"), "ok")
 
     def test_vulnerabilities(self):
         self.assertEqual(state("vulns", vulns={"high": 1}), "alert")
@@ -197,8 +267,8 @@ class NotReadIsNotClean(unittest.TestCase):
             self.assertEqual(state(check, tree_unread=True, workflows=[], ecosystems=[]), "unknown")
 
     def test_write_all_is_a_fault(self):
-        self.assertIn("permissions write-all", sp.workflow_faults("on: push\npermissions: write-all\njobs: {}\n"))
-        self.assertEqual(sp.workflow_faults("on: push\npermissions:\n  contents: read\n"), [])
+        self.assertIn("permissions write-all", faults("on: push\npermissions: write-all\njobs: {}\n"))
+        self.assertEqual(faults("on: push\npermissions:\n  contents: read\n"), [])
 
 
 class PartialReadings(unittest.TestCase):
@@ -214,10 +284,10 @@ class PartialReadings(unittest.TestCase):
         self.assertEqual(state("secrets", tree_unread=True), "unknown")
 
     def test_quoted_write_all(self):
-        self.assertIn("permissions write-all", sp.workflow_faults('permissions: "write-all"\n'))
+        self.assertIn("permissions write-all", faults('permissions: "write-all"\n'))
 
     def test_single_quoted_write_all(self):
-        self.assertIn("permissions write-all", sp.workflow_faults("permissions: 'write-all'\n"))
+        self.assertIn("permissions write-all", faults("permissions: 'write-all'\n"))
 
     def test_no_dependency_seen_in_a_partial_list_is_not_a_proof(self):
         self.assertEqual(state("vulns", vulns="disabled", ecosystems=[]), "na")

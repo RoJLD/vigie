@@ -410,7 +410,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
       const SIGN = {phantom: '✕', none: '∅', declared: '◌', stale: '◷', verified: '✓'};
       document.getElementById('covbar').innerHTML = vs.map(([k, l]) => `<span style="flex:${vc[k]};background:var(--v-${k})" title="${esc(l)} : ${vc[k]}"></span>`).join('');
       document.getElementById('covlegend').innerHTML = vs.map(([k, l]) => `<span class="chip" style="cursor:default"><i class="sign" style="color:var(--v-${k})">${SIGN[k] || ''}</i>${esc(l)} <span class="num">${vc[k]}</span></span>`).join('');
-      const word = {runs: 'tourne', phantom: 'refusée', declared: 'déclarée', none: '·'};
+      const word = {runs: 'tourne', phantom: 'refusée', declared: 'déclarée', none: '·', unknown: '?'};
       // a reason many repositories share is said once, above the table: «  N workflow(s) … : <the host's words> ; … »
       const told = r => { const m = /^(.*?) : (.+?)(?: ; (.*))?$/.exec(r.why || ''); return m ? {head: m[1], said: m[2], tail: m[3] || ''} : null; };
       const saidBy = {}; for (const r of C.repos) { const t = told(r); if (t) saidBy[t.said] = (saidBy[t.said] || 0) + 1; }

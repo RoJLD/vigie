@@ -28,6 +28,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
+import workflow_file
+
 NOW = dt.datetime.now(dt.timezone.utc)
 
 DEFAULTS = {
@@ -80,7 +82,6 @@ LOCKS = {
     "rust": (["Cargo.toml"], ["Cargo.lock"]),
     "go": (["go.mod"], ["go.sum"]),
 }
-USES = re.compile(r"^\s*(?:-\s*)?uses:\s*['\"]?([^'\"\s#]+)", re.M)
 
 
 def run(cmd: list[str]) -> tuple[int, str]:
@@ -119,10 +120,10 @@ def unlocked(paths: list[str]) -> tuple[list[str], list[str]]:
     return [eco for eco in found if eco not in locked], found
 
 
-def unpinned_actions(text: str) -> list[str]:
+def unpinned_actions(workflow: dict) -> list[str]:
     """The `uses:` of a workflow that do not name a commit. A local action and a docker digest are pinned by nature."""
     out = []
-    for ref in USES.findall(text):
+    for ref in workflow_file.uses(workflow):
         if ref.startswith(("./", "../")) or (ref.startswith("docker://") and "@sha256:" in ref):
             continue
         if not re.search(r"@[0-9a-f]{40}$", ref):
@@ -130,17 +131,30 @@ def unpinned_actions(text: str) -> list[str]:
     return out
 
 
-def workflow_faults(text: str) -> list[str]:
-    """What a workflow leaves open: no `permissions:` block (the token gets the repository's default, often write),
-    or the pull_request_target trigger (the workflow runs with secrets on a fork's pull request)."""
-    faults = []
-    if not re.search(r"^\s*permissions\s*:", text, re.M):
-        faults.append("sans bloc permissions")
-    if re.search(r"^\s*permissions\s*:\s*['\"]?write-all\b", text, re.M):
+def workflow_faults(workflow: dict) -> list[str]:
+    """What a workflow leaves open: a job no `permissions` bounds, the workflow's own or the job's (its token gets the
+    repository's default, often write), or the pull_request_target trigger (the workflow runs with secrets on a
+    fork's pull request)."""
+    faults, jobs = [], list(workflow_file.jobs(workflow).values())
+    bounded = [x.get("permissions", "") != "" for x in (workflow, *jobs)]     # `{}` bounds it: no right at all
+    if not bounded[0] and not (jobs and all(bounded[1:])):
+        faults.append("un job sans bloc permissions" if any(bounded) else "sans bloc permissions")
+    if "write-all" in [x.get("permissions") for x in (workflow, *jobs)]:
         faults.append("permissions write-all")
-    if re.search(r"^\s*(?:-\s*)?pull_request_target\b|^on:.*pull_request_target", text, re.M):
+    if "pull_request_target" in workflow_file.triggers(workflow):
         faults.append("pull_request_target")
     return faults
+
+
+def workflow_row(path: str, text: str | None) -> dict:
+    """One workflow as the cells read it. A file not fetched, or not understood, is neither clean nor at fault."""
+    try:
+        if text is None:
+            raise workflow_file.Unreadable("not fetched")
+        workflow = workflow_file.read(text)
+    except workflow_file.Unreadable:
+        return {"file": path, "unpinned": [], "faults": [], "unread": True}
+    return {"file": path, "unpinned": unpinned_actions(workflow), "faults": workflow_faults(workflow)}
 
 
 def cells_of(f: dict) -> dict:
@@ -164,6 +178,8 @@ def cells_of(f: dict) -> dict:
                if f["secret_scanning"] == "enabled" else []) + \
               (["un scan tourne en CI"] if f["ci_secret_scan"] == "runs" else [])
         put("secrets", "ok", " ; ".join(how))
+    elif f["ci_secret_scan"] == "unknown":
+        put("secrets", "unknown", "un workflow n'a pas pu être lu : il scanne peut-être les secrets")
     elif f["secret_scanning"] is None and f["ci_secret_scan"] is None:
         put("secrets", "unknown", "réglage de l’hébergeur non lu, CI non relevée")
     else:
@@ -216,7 +232,8 @@ def cells_of(f: dict) -> dict:
     if f["protected"] is None:
         put("branch", "unknown", "l’hébergeur ne le dit pas (réglage réservé à une autre offre, ou droit manquant)")
     else:
-        put("branch", "ok" if f["protected"] else "gap", f"{f['default']} est protégée" if f["protected"]
+        put("branch", "ok" if f["protected"] else "gap", f"{f['default']} est protégée"
+            + (", sauf contre ses administrateurs" if f.get("admins_exempt") else "") if f["protected"]
             else f"{f['default']} a des règles, qui laissent passer " + " et ".join(f["rules_open_to"])
             if f.get("rules_open_to") else f"{f['default']} accepte une poussée directe ou forcée")
     # security policy: what tells a stranger where to report; a private repository has no stranger
@@ -299,6 +316,44 @@ def rules_missing(rules: list) -> list[str]:
            ([] if "non_fast_forward" in types else ["une poussée forcée"])
 
 
+def enabled(protection: dict, key: str) -> bool:
+    """A switch of the classic protection, which the code host writes {"enabled": true}."""
+    return bool((protection.get(key) or {}).get("enabled"))
+
+
+def classic_protection(code: int, out: str) -> dict | None:
+    """The classic setting as the code host gives it, {} when it says there is none, None when it would not say."""
+    try:
+        read = json.loads(out)
+    except ValueError:
+        return None
+    if not isinstance(read, dict):
+        return None
+    return read if not code else {} if read.get("message") == "Branch not protected" else None
+
+
+def classic_missing(protection: dict) -> list[str]:
+    """What the classic setting leaves open. Without it, or with required checks alone, a direct push passes; it
+    refuses a forced push unless told otherwise. A locked branch takes no push at all."""
+    if enabled(protection, "lock_branch"):
+        return []
+    return ([] if protection.get("required_pull_request_reviews") else ["une poussée directe"]) + \
+           ([] if protection and not enabled(protection, "allow_force_pushes") else ["une poussée forcée"])
+
+
+def branch_reading(classic: dict | None, rules: list | None) -> tuple[bool | None, list[str]]:
+    """(protected, what passes) from the two settings: a push passes only when both let it. One that was not read
+    (None) may close what the other leaves open, so the answer is then unknown."""
+    read = ([classic_missing(classic)] if classic is not None else []) + \
+           ([rules_missing(rules)] if isinstance(rules, list) else [])
+    passes = [x for x in (read[0] if read else []) if all(x in r for r in read)]
+    if read and not passes:
+        return True, []
+    if len(read) < 2:
+        return None, []
+    return False, passes if classic or rules else []
+
+
 def gh_json(path: str, host: str):
     code, out = gh(path, host)
     return None if code or not out.strip() else json.loads(out)
@@ -317,10 +372,7 @@ def github_repo(n: dict, sec: dict, ci_scan: dict, host: str) -> dict:
     for p in paths:
         if re.match(r"\.(github|forgejo|gitea)/workflows/[^/]+\.ya?ml$", p):
             code, text = gh(f"repos/{name}/contents/{p}?ref={branch}", host, "-H", "Accept: application/vnd.github.raw")
-            if code:  # not read: neither clean nor at fault
-                workflows.append({"file": p, "unpinned": [], "faults": [], "unread": True})
-                continue
-            workflows.append({"file": p, "unpinned": unpinned_actions(text), "faults": workflow_faults(text)})
+            workflows.append(workflow_row(p, None if code else text))
 
     # the code host is asked for a COUNT only (--jq length): an alert's secret never reaches this process
     code, out = gh(f"repos/{name}/secret-scanning/alerts?state=open&per_page=100", host, "--jq", "length")
@@ -336,13 +388,11 @@ def github_repo(n: dict, sec: dict, ci_scan: dict, host: str) -> dict:
     code, out = gh(f"repos/{name}/branches/{branch}", host, "--jq", ".protected")
     protected = {"true": True, "false": False}.get(out.strip()) if not code else None
     open_to: list[str] = []
-    if protected is False:      # rulesets protect a branch without the classic setting
-        rules = gh_json(f"repos/{name}/rules/branches/{branch}", host)
-        if rules:
-            open_to = rules_missing(rules)
-            protected = not open_to
-        elif rules is None and n["isPrivate"]:
-            protected = None    # a private repository on a plan without protection: the code host cannot say more
+    exempt = False
+    if protected is not None:   # « protected » says that a setting exists, not what it forbids
+        classic = classic_protection(*gh(f"repos/{name}/branches/{branch}/protection", host)) if protected else {}
+        protected, open_to = branch_reading(classic, gh_json(f"repos/{name}/rules/branches/{branch}", host))
+        exempt = bool(protected and classic and not enabled(classic, "enforce_admins"))
 
     lower = {p.lower(): p for p in paths}
     policy = next((lower[c] for c in ("security.md", ".github/security.md", "docs/security.md") if c in lower), "")
@@ -351,7 +401,7 @@ def github_repo(n: dict, sec: dict, ci_scan: dict, host: str) -> dict:
              "secret_scanning": (analysis.get("secret_scanning") or {}).get("status"),
              "push_protection": (analysis.get("secret_scanning_push_protection") or {}).get("status"),
              "ci_secret_scan": ci_scan.get(name.lower()), "secret_alerts": secret_alerts, "tree_unread": tree_unread,
-             "rules_open_to": open_to,
+             "rules_open_to": open_to, "admins_exempt": exempt,
              "tree_truncated": bool(tree.get("truncated")),
              "sensitive": sensitive_files(paths, sec["sensitive_names"], sec["sensitive_allow"]),
              "vulns": vulns, "ecosystems": ecosystems, "unlocked": missing, "workflows": workflows,

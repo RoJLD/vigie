@@ -28,8 +28,8 @@ missing), `accepted`, `ok`, `unknown` (the code host would not say) or `na`.
 | `vulns` | dependency alerts are on and none is open | alerts switched off while the repository declares dependencies (`gap`); open alerts (`alert`) |
 | `locks` | every ecosystem with a manifest has a lock file | a manifest with no lock (node, python, rust, go) |
 | `actions` | every `uses:` names a commit | an action named by a tag or a branch |
-| `perms` | every workflow has a `permissions:` block and none uses `pull_request_target` | otherwise |
-| `branch` | the default branch is protected (classic setting, or a ruleset that closes both a direct push, by `pull_request` or `update`, and a forced one, by `non_fast_forward`) | it accepts a direct or forced push |
+| `perms` | every job is bounded, by its workflow's `permissions` or its own, none by `write-all`, and no workflow uses `pull_request_target` | otherwise |
+| `branch` | the default branch is protected : the classic setting and the rulesets, together, close both a direct push (pull requests required, `update`, or a locked branch) and a forced one. The cell says when the classic setting leaves its administrators out | it accepts a direct or forced push |
 | `policy` | a SECURITY.md exists | a public repository without one (`na` for a private one) |
 
 A repository's verdict: `alert` if any check is, else `gaps` if any is `gap` or `look`, else `sound`.
@@ -102,9 +102,12 @@ Each cell also carries `controls`, the matrix ids it gives evidence for.
 
 ## Limits of the reading
 
-- A workflow's permissions are read by pattern, not by parsing YAML (standard library only): a `permissions:` line
-  anywhere in the file counts as a block, and `write-all` is the one value reported as a fault. A workflow that
-  bounds one job and not another is not seen.
+- A workflow is read by its structure (`workflow_file.py`, standard library only: the part of YAML workflows use). A
+  file it does not understand (an anchor, a tag, several documents) is `unread`, so its cells say unknown unless
+  another file shows a fault. `write-all` is the one value of `permissions` reported as a fault. An action called by
+  a disabled step still has to name a commit: one word turns that step on.
+- The classic protection is readable by an administrator of the repository only. Refused, the cell is `unknown`
+  unless the rulesets alone close both pushes. Who may bypass a ruleset is not read.
 - What could not be read (an alert count, a workflow, the list of files) is said unknown, never in place.
 - A code host's token is sent to the configured host only: a redirect to another host does not carry it. A code host
   configured with `http://` still sends it in clear on that network: prefer `https://`.
