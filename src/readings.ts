@@ -17,7 +17,7 @@ export const CATEGORIES: [string, string][] = [
   ["branch", "Branche poussée sans PR"],
 ];
 
-export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "tokens", "inventory", "machine", "departures"] as const;
+export const FILES = ["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "tokens", "inventory", "doors", "machine", "departures"] as const;
 
 // Where the readings are: VIGIE_READINGS, else "readings" in data/vigie.json (this machine's setting, out of git),
 // else data/readings in the app's folder.
@@ -190,6 +190,21 @@ function inventory(v: Json | null, published: Json | null = null): Json | null {
     })),
     undeclared: rows(v.undeclared).map((u) => pick(u, ["name", "on", "state", "why"])),
     unread: rows(v.unread).map((u) => pick(u, ["what", "why"])),
+  };
+}
+
+// What can be reached from outside, against what was declared to be (vigie.doors/v1). The names are the public ones; the
+// service behind each is never in the reading.
+function doors(d: Json | null): Json | null {
+  if (!d) return null;
+  return {
+    at: d.at,
+    missing: Boolean(d.missing),
+    states: rows(d.states).map((s) => pick(s, ["id", "label"])),
+    counts: d.counts ?? {},
+    read: Array.isArray(d.read) ? d.read.map(String) : [],
+    doors: rows(d.doors).map((x) => pick(x, ["kind", "name", "unit", "keeps", "state", "why"])),
+    unread: rows(d.unread).map((u) => pick(u, ["what", "why"])),
   };
 }
 
@@ -396,6 +411,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     engine: raw.engine && pick(raw.engine, ["at", "repo", "branch", "days", "guards", "main", "errors"]),
     tokens: tokens(raw.tokens),
     inventory: inventory(raw.inventory, published),
+    doors: doors(raw.doors),
     machine: machine(raw.machine),
     bottlenecks: bottlenecks(ranking),
     departures: departures(raw.departures),

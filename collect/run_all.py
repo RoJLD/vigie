@@ -6,7 +6,7 @@ Without --config and --out it reads data/collect.json and writes data/readings, 
 is out of git, so neither a personal setting nor a real reading enters the repository.
 
 coverage.py first (the tower and the security view read which repos have a CI that says nothing), then tower.py, departures.py (it reads tower.json),
-release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), dependencies.py, engine.py, tokens.py, inventory_state.py,
+release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), dependencies.py, engine.py, tokens.py, inventory_state.py, doors.py,
 machine_state.py, publications.py (some minutes: one call per version), runner_load.py and security_posture.py (it reads coverage.json; about
 three minutes for the two: --fast skips the three and the app keeps their last reading), then trends.py (no call: a few
 figures of each reading kept over time) and the standalone page again so that it shows the readings of one pass.
@@ -35,7 +35,7 @@ from pathlib import Path
 SLOW_HOURS = 6        # --auto: the CI load and the security posture are read again once older than this
 STEP_MINUTES = 45     # one script; every script at its limit still ends before LOCK_MAX_HOURS
 LOCK_HOURS = 2        # a lock whose pass cannot be asked whether it lives is dead once older than this
-LOCK_MAX_HOURS = 13   # and no pass lives longer than this, whatever answers for its process id
+LOCK_MAX_HOURS = 14   # and no pass lives longer than this, whatever answers for its process id
 SLOW = ["publications.py", "runner_load.py", "security_posture.py"]
 SLOW_READINGS = ("coverage.json", "runners.json", "security.json")
 
@@ -45,7 +45,7 @@ def steps_of(mode: str, out: Path, now: float) -> list[list[str]]:
     CI coverage, the CI load, the security posture) are read again only once one of them is old or missing: an
     hourly pass then reads the pull requests, the sessions and the rest against the coverage map it already has."""
     fast = [["tower.py"], ["departures.py"], ["release_train.py"], ["ops_state.py"], ["sessions.py"], ["dependencies.py"], ["engine.py"], ["tokens.py"],
-            ["inventory_state.py"], ["machine_state.py"]]
+            ["inventory_state.py"], ["doors.py"], ["machine_state.py"]]
     slow = mode == "full"
     if mode == "auto":
         ages = [now - (out / name).stat().st_mtime if (out / name).exists() else None for name in SLOW_READINGS]

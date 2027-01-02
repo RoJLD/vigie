@@ -39,6 +39,7 @@ class Steps(unittest.TestCase):
             self.assertTrue({"coverage.py", "publications.py", "runner_load.py", "security_posture.py"}.isdisjoint(hourly))
             self.assertIn("publications.py", self.names("full", d))
             self.assertIn("inventory_state.py", hourly)
+            self.assertIn("doors.py", hourly)
             old = time.time() - (run_all.SLOW_HOURS + 1) * 3600
             os.utime(Path(d) / "coverage.json", (old, old))
             again = self.names("auto", d)                                       # one is old: the three are read
