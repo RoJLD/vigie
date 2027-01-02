@@ -8,7 +8,8 @@ is out of git, so neither a personal setting nor a real reading enters the repos
 coverage.py first (the tower and the security view read which repos have a CI that says nothing), then tower.py, departures.py (it reads tower.json),
 release_train.py (it reads tower.json), ops_state.py, sessions.py (it reads tower.json too), dependencies.py, engine.py, tokens.py, inventory_state.py,
 machine_state.py, publications.py (some minutes: one call per version), runner_load.py and security_posture.py (it reads coverage.json; about
-three minutes for the two: --fast skips the three and the app keeps their last reading), then the standalone page again so that it shows the readings of one pass.
+three minutes for the two: --fast skips the three and the app keeps their last reading), then trends.py (no call: a few
+figures of each reading kept over time) and the standalone page again so that it shows the readings of one pass.
 --auto is what a schedule runs (schedule.py): the pull requests, the sessions and the rest each time; the CI
 coverage, the CI load and the security posture only once one of them is older than SLOW_HOURS. The publications ride with
 those three and their own file starts no slow pass: missing, it comes with the next one, and a publications.py that keeps
@@ -34,7 +35,7 @@ from pathlib import Path
 SLOW_HOURS = 6        # --auto: the CI load and the security posture are read again once older than this
 STEP_MINUTES = 45     # one script; every script at its limit still ends before LOCK_MAX_HOURS
 LOCK_HOURS = 2        # a lock whose pass cannot be asked whether it lives is dead once older than this
-LOCK_MAX_HOURS = 12   # and no pass lives longer than this, whatever answers for its process id
+LOCK_MAX_HOURS = 13   # and no pass lives longer than this, whatever answers for its process id
 SLOW = ["publications.py", "runner_load.py", "security_posture.py"]
 SLOW_READINGS = ("coverage.json", "runners.json", "security.json")
 
@@ -52,7 +53,7 @@ def steps_of(mode: str, out: Path, now: float) -> list[list[str]]:
     steps = ([["coverage.py"]] if slow or mode == "fast" else []) + fast
     if slow:
         steps += [[s] for s in SLOW]
-    return steps + [["tower.py", "--render-only"]]
+    return steps + [["trends.py"], ["tower.py", "--render-only"]]
 
 
 def alive(pid: int):

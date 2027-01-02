@@ -5,8 +5,9 @@ import { departuresBoard } from "/departures.js";
 import { arrivalsBoard } from "/arrivals.js";
 import { flightsBoard } from "/flights.js";
 import { versionsBoard } from "/versions.js";
+import { trendsBoard } from "/trends.js";
 
-const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", tokens: "les jetons", inventory: "l'inventaire", machine: "la charge de la machine", departures: "le tableau des départs", bottlenecks: "le classement des goulots" };
+const FILES = { tower: "les PR", coverage: "la couverture de la CI", release_train: "le train de release", runners: "la charge de la CI", security: "les protections", ops: "l'exploitation", sessions: "les sessions", dependencies: "les dépendances", engine: "le moteur", tokens: "les jetons", inventory: "l'inventaire", machine: "la charge de la machine", departures: "le tableau des départs", bottlenecks: "le classement des goulots", trends: "les tendances" };
 
 // What went wrong in the last collection, in sentences: empty when nothing did.
 const passAt = (s) => new Date(s).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" });
@@ -483,7 +484,7 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
 
   // ---- the app: navigation, home, flow
   (function () {
-    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["goulots", "Goulots"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["versions", "Versions"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["jetons", "Jetons"], ["exploitation", "Exploitation"], ["machine", "Machine"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
+    const VIEWS = [["aujourd-hui", "Aujourd'hui"], ["flux", "Flux"], ["goulots", "Goulots"], ["tendances", "Tendances"], ["sessions", "Sessions"], ["pr", "Pull requests"], ["releases", "Releases"], ["versions", "Versions"], ["dependances", "Dépendances"], ["moteur", "Moteur"], ["ci", "CI"], ["securite", "Sécurité"], ["jetons", "Jetons"], ["exploitation", "Exploitation"], ["machine", "Machine"], ["inventaire", "Inventaire"], ["reglages", "Réglages"]];
     const rows = D.rows, sum = a => a.reduce((x, y) => x + y, 0), sh = r => r.split('/').pop();
     const HELD = ['hold', 'draft', 'conflict', 'stacked', 'ci_red', 'ci_run'], READY = ['ordered', 'free'];
     const n = cats => rows.filter(r => cats.includes(r.cat)).length;
@@ -507,8 +508,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     // Each view says how old what it shows is, from its own readings: the oldest of them counts. A reading is a
     // photograph taken by the collectors, so an old one is said old, never shown as the present.
     const AT = {tower: D.at, coverage: D.coverage && D.coverage.at, release_train: D.train && D.train.at, runners: D.runners && D.runners.at,
-      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at, machine: D.machine && D.machine.at, tokens: T && T.at, bottlenecks: D.bottlenecks && D.bottlenecks.at, departures: D.departures && D.departures.at};
-    const USES = {flux: ['tower', 'release_train', 'ops', 'departures', 'inventory'], pr: ['tower'], releases: ['release_train'], versions: ['release_train', 'tower', 'coverage', 'inventory'], ci: ['coverage', 'runners'], securite: ['security'], jetons: ['tokens'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory'], machine: ['machine'], goulots: ['bottlenecks']};
+      security: D.security && D.security.at, ops: D.ops && D.ops.at, sessions: D.sessions && D.sessions.at, dependencies: D.dependencies && D.dependencies.at, engine: D.engine && D.engine.at, inventory: D.inventory && D.inventory.at, machine: D.machine && D.machine.at, tokens: T && T.at, bottlenecks: D.bottlenecks && D.bottlenecks.at, departures: D.departures && D.departures.at, trends: D.trends && D.trends.at};
+    const USES = {flux: ['tower', 'release_train', 'ops', 'departures', 'inventory'], pr: ['tower'], releases: ['release_train'], versions: ['release_train', 'tower', 'coverage', 'inventory'], ci: ['coverage', 'runners'], securite: ['security'], jetons: ['tokens'], exploitation: ['ops'], sessions: ['sessions'], dependances: ['dependencies'], moteur: ['engine', 'dependencies', 'release_train', 'ops'], inventaire: ['inventory'], machine: ['machine'], goulots: ['bottlenecks'], tendances: ['trends']};
     const date = s => new Date(String(s).replace(/(T\d\d:\d\d)Z$/, '$1:00Z'));
     const hours = k => (Date.now() - date(AT[k]).getTime()) / 36e5;
     const ago = h => h < 1 ? Math.max(1, Math.round(h * 60)) + ' min' : h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' j';
@@ -579,6 +580,8 @@ const href = u => /^https?:\/\//i.test(String(u)) ? esc(u) : '#';
     flightsBoard().draw(D.publications);
     // versions: per project, the next version, what it holds, what holds it, its tag, the machines (versions.js)
     versionsBoard().draw(D.versions);
+    // trends: a few figures of each reading, day by day (trends.js)
+    trendsBoard().draw(D.trends);
     // flow: the arrivals board, what runs on each machine against what should (arrivals.js)
     arrivalsBoard().draw(D.inventory, D.publications);
 

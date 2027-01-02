@@ -23,7 +23,7 @@ class Steps(unittest.TestCase):
     def test_fast_leaves_the_slow_ones_and_full_runs_them(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertNotIn("security_posture.py", self.names("fast", d))
-            self.assertEqual(self.names("full", d)[-3:], ["runner_load.py", "security_posture.py", "tower.py"])
+            self.assertEqual(self.names("full", d)[-4:], ["runner_load.py", "security_posture.py", "trends.py", "tower.py"])
             self.assertLess(self.names("full", d).index("tower.py"), self.names("full", d).index("sessions.py"))
             self.assertLess(self.names("full", d).index("tower.py"), self.names("full", d).index("departures.py"))
 
@@ -63,7 +63,7 @@ class Lock(unittest.TestCase):
         hours = 3600
         self.assertFalse(run_all.lock_is_dead("41 x", 5 * hours, lambda pid: True))      # slow, alive: it holds
         self.assertTrue(run_all.lock_is_dead("41 x", 60, lambda pid: False))             # its pass is gone
-        self.assertTrue(run_all.lock_is_dead("41 x", 13 * hours, lambda pid: True))      # nothing lives that long
+        self.assertTrue(run_all.lock_is_dead("41 x", (run_all.LOCK_MAX_HOURS + 1) * hours, lambda pid: True))      # nothing lives that long
         self.assertFalse(run_all.lock_is_dead("41 x", 1 * hours, lambda pid: None))      # cannot ask: its age
         self.assertTrue(run_all.lock_is_dead("41 x", 3 * hours, lambda pid: None))
         self.assertTrue(run_all.lock_is_dead("", 3 * hours, lambda pid: True))           # no id in the file: its age
