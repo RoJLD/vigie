@@ -33,6 +33,8 @@ Pins: each declared pin (`pins`) against the pinned repository's tags, with how 
 
 ## Limits
 
+- What the next version holds (`waiting`) is read on GitHub only, from the last hundred closed pull requests of the
+  default branch; a commit pushed without one is counted in `ahead` and not named.
 - « Since » is the committer date of the oldest commit the tag does not hold; a commit written before the tag and
   merged after it reads older than the tag.
 - `signed` says a signature is there, not that it is valid: checking it needs the releaser's keys, which this never
@@ -71,6 +73,8 @@ It also reads `holds` (the entries with `until_tag`) of the tower's own configur
      "state", "why",
      "tag", "tag_age" (days), "signature": "verified|signed|unsigned|light|unknown",
      "ahead" (commits the tag does not hold), "since" (days, the oldest of them, or null),
+     "waiting": [{"number", "title"}] (the pull requests merged since the tag, newest first; null: not read),
+     "waiting_cut" (true: there are more than the page read),
      "prepared" (the version announced and not tagged, or empty),
      "awaiting": {"tag", "who", "reason"} or null, "held_prs",
      "cadence_days" (or null), "lapsed_days" }],

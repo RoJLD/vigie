@@ -90,6 +90,31 @@ class Train(unittest.TestCase):
         self.assertEqual(a_wagon(tags("v1.2.0", days=60), ahead=900, oldest_days=59)["state"], "lapsed")
 
 
+class NextVersion(unittest.TestCase):
+    def pull(self, number, merged, updated=None, title="t"):
+        return {"number": number, "title": title, "merged_at": merged, "updated_at": updated or merged}
+
+    def test_what_was_merged_after_the_tag_s_commit_newest_first(self):
+        pulls = [self.pull(9, None, "2026-01-09"), self.pull(4, "2026-01-04", "2026-01-08"), self.pull(6, "2026-01-06", title="a\n b"),
+                 self.pull(3, "2026-01-03"), self.pull(1, "2026-01-01")]
+        self.assertEqual(rt.waiting_pulls(pulls, "2026-01-03", 100), {"waiting": [
+            {"number": 6, "title": "a b"}, {"number": 4, "title": "t"}], "waiting_cut": False})
+
+    def test_the_last_version_s_own_pull_request_is_not_in_the_next(self):
+        pulls = [{**self.pull(7, "2026-01-03T00:00:01Z"), "merge_commit_sha": "abc"}]
+        self.assertEqual(rt.waiting_pulls(pulls, "2026-01-03T00:00:00Z", 100, "abc")["waiting"], [])
+        self.assertEqual(len(rt.waiting_pulls(pulls, "2026-01-03T00:00:00Z", 100, "def")["waiting"]), 1)
+
+    def test_a_full_page_that_stops_before_the_tag_says_there_are_more(self):
+        pulls = [self.pull(2, "2026-01-05"), self.pull(1, "2026-01-04")]
+        self.assertTrue(rt.waiting_pulls(pulls, "2026-01-01", 2)["waiting_cut"])
+        self.assertFalse(rt.waiting_pulls(pulls, "2026-01-04", 2)["waiting_cut"])
+
+    def test_not_read_is_not_empty(self):
+        self.assertIsNone(rt.waiting_pulls(None, "2026-01-01", 100)["waiting"])
+        self.assertIsNone(a_wagon(ahead=2, oldest_days=1)["waiting"])
+
+
 class Scope(unittest.TestCase):
     def test_forks_old_and_ignored_repositories_are_left_out(self):
         s = {**RT, "ignore": ["me/scratch-*"]}

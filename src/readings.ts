@@ -3,9 +3,7 @@
 // never writes a reading: the collectors do, on their own schedule. A reading that is missing is said, not guessed.
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
-
-type Json = Record<string, unknown>;
-type Rows = Json[];
+import { type Json, pick, rows, unitVersion, versions, versionsByRepo } from "./versions.ts";
 
 export const CATEGORIES: [string, string][] = [
   ["hold", "Attend un geste"],
@@ -41,9 +39,6 @@ export function load(path: string): Json | null {
     return null; // a file half written by a collector: the next read has it whole
   }
 }
-
-const rows = (value: unknown): Rows => (Array.isArray(value) ? (value.filter((x) => x && typeof x === "object") as Rows) : []);
-const pick = (from: Json, keys: string[]): Json => Object.fromEntries(keys.map((k) => [k, from[k] ?? null]));
 
 function coverage(c: Json | null): Json | null {
   if (!c) return null;
@@ -175,34 +170,6 @@ const dependencies = (d: Json | null): Json | null =>
 
 // What should run and whether it does (vigie.inventory/v1). Names of units and machines, never an address: the
 // collector prints none, and only the fields a row shows are kept.
-// A unit's place among its repository's versions: the newest version the publications reading holds for the repository
-// the unit names (`source`, a hub's reading gives it), and the version whose commit is the one that runs. Only plain
-// version tags count (v1.2.0): a product's own family (kit-v1.2.0) is not the version of every unit of its repository.
-// `running`: a tag, null when the commit that runs is no version, absent when the reading does not say which commit runs.
-const PLAIN_VERSION = /^v?\d+\.\d+\.\d+$/;
-const MIN_COMMIT = 7;
-function unitVersion(u: Json, byRepo: Map<string, Json[]>): Json | null {
-  const versions = typeof u.source === "string" ? byRepo.get(u.source.toLowerCase()) : undefined;
-  if (!versions || !versions.length) return null;
-  const run = u.running && typeof u.running === "object" ? (u.running as Json) : {};
-  const revision = typeof run.revision === "string" && run.revision ? run.revision : null;
-  // A units reading may cut the commit short (a hub's writes ten characters), the publications reading writes it whole:
-  // the same commit when one begins with the other. Under MIN_COMMIT characters nothing is said, two commits could match.
-  const known = revision && /^[0-9a-f]+$/i.test(revision) && revision.length >= MIN_COMMIT ? revision.toLowerCase() : null;
-  const at = known ? versions.find((v) => { const c = String(v.commit).toLowerCase(); return c.length >= MIN_COMMIT && (c.startsWith(known) || known.startsWith(c)); }) : undefined;
-  return { newest: versions[0]?.tag ?? null, ...(known ? { running: at ? at.tag : null } : {}) };
-}
-
-function versionsByRepo(p: Json | null): Map<string, Json[]> {
-  const out = new Map<string, Json[]>();
-  for (const r of rows(p?.repos)) {
-    const plain = rows(r.versions).filter((v) => PLAIN_VERSION.test(String(v.tag)) && typeof v.commit === "string")
-      .sort((a, b) => (Date.parse(String(b.date)) || 0) - (Date.parse(String(a.date)) || 0));
-    if (typeof r.repo === "string" && plain.length) out.set(r.repo.toLowerCase(), plain);
-  }
-  return out;
-}
-
 function inventory(v: Json | null, published: Json | null = null): Json | null {
   if (!v) return null;
   const own = v.inventory && typeof v.inventory === "object" ? (v.inventory as Json) : {};
@@ -419,6 +386,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     bottlenecks: bottlenecks(ranking),
     departures: departures(raw.departures),
     publications: publications(published),
+    versions: versions({ train: raw.release_train, publications: published, tower, coverage: raw.coverage, inventory: raw.inventory }),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };

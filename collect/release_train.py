@@ -120,6 +120,21 @@ def classify(w: dict) -> tuple[str, str]:
     return "loaded", load
 
 
+def waiting_pulls(pulls: list | None, since: str, page: int, tagged: str = "") -> dict:
+    """What the next version holds: the pull requests merged after the last tag's commit, newest first. `pulls` are
+    the closed ones of the default branch, last updated first; None: not read. The one whose merge is the `tagged`
+    commit is the last version's own: the code host dates a merge a second after its commit. `waiting_cut`: the page was full
+    before reaching that date, so there are more."""
+    if pulls is None:
+        return {"waiting": None, "waiting_cut": False}
+    merged = [p for p in pulls if (p.get("merged_at") or "") > since
+              and not (tagged and p.get("merge_commit_sha") == tagged)]
+    merged.sort(key=lambda p: p["merged_at"], reverse=True)
+    named = [{"number": p["number"], "title": " ".join((p.get("title") or "").split())[:160]} for p in merged]
+    return {"waiting": named,
+            "waiting_cut": len(pulls) >= page and (pulls[-1].get("updated_at") or "") > since}
+
+
 def wagon(row: dict, tags: list[dict], ahead: int, oldest: str, signature: str, cfg: dict, rt: dict, held: dict,
           declared: str) -> dict | None:
     """One repository's line, or None when it has no version tag and nothing waits for one."""
@@ -134,7 +149,7 @@ def wagon(row: dict, tags: list[dict], ahead: int, oldest: str, signature: str, 
     if not tag and not awaiting and not prepared:
         return None
     cadence = next((c["days"] for c in rt["cadence"] if fnmatch.fnmatch(row["repo"], c["match"])), None)
-    w = {**row, "tag": tag["name"] if tag else "", "tag_age": age_days(tag["date"]) if tag else None,
+    w = {"waiting": None, "waiting_cut": False, **row, "tag": tag["name"] if tag else "", "tag_age": age_days(tag["date"]) if tag else None,
          "signature": signature if tag else "", "ahead": ahead if tag else None,
          "since": age_days(oldest) if tag and ahead and oldest else None, "prepared": prepared, "awaiting": awaiting,
          "held_prs": held.get(row["repo"].lower(), 0), "cadence_days": cadence, "lapsed_days": rt["lapsed_days"]}
@@ -149,13 +164,15 @@ def wanted(name: str, fork: bool, pushed: str, rt: dict) -> bool:
 
 # ---------------------------------------------------------------- github
 
+PULLS = 100        # closed pull requests read per repository that waits for a version: one page
+
 GH_QUERY = """
 query($owner: String!, $after: String) {
   repositoryOwner(login: $owner) { repositories(first: 50, after: $after, ownerAffiliations: OWNER, isArchived: false) {
     pageInfo { hasNextPage endCursor }
     nodes { nameWithOwner url isFork isPrivate pushedAt defaultBranchRef { name }
       refs(refPrefix: "refs/tags/", first: 30, orderBy: {field: TAG_COMMIT_DATE, direction: DESC}) { nodes {
-        name target { __typename oid ... on Tag { tagger { date } target { ... on Commit { committedDate } } }
+        name target { __typename oid ... on Tag { tagger { date } target { oid ... on Commit { committedDate } } }
                       ... on Commit { committedDate } } } } }
   } }
 }"""
@@ -190,7 +207,9 @@ def github_repo(n: dict, cfg: dict, rt: dict, held: dict, host: str) -> dict | N
         date = ((tg.get("tagger") or {}).get("date") or (tg.get("target") or {}).get("committedDate")) if annotated \
             else tg.get("committedDate")
         if date:
-            tags.append({"name": t["name"], "date": date, "oid": tg["oid"], "annotated": annotated})
+            tags.append({"name": t["name"], "date": date, "oid": tg["oid"], "annotated": annotated,
+                         "commit_date": (tg.get("target") or tg).get("committedDate") or "",
+                         "commit": (tg.get("target") or tg).get("oid") or ""})
     tag = last_version_tag(tags, rt["tag_pattern"])
     ahead, oldest, signature = 0, "", ""
     if tag:
@@ -203,9 +222,14 @@ def github_repo(n: dict, cfg: dict, rt: dict, held: dict, host: str) -> dict | N
         verification = (gh_json(f"repos/{name}/git/tags/{tag['oid']}", host) or {}).get("verification") \
             if tag["annotated"] else None
         signature = signature_of(verification, tag["annotated"])
+    held_by_next = {"waiting": [], "waiting_cut": False}
+    if tag and ahead:
+        pulls = gh_json(f"repos/{name}/pulls?state=closed&base={urllib.parse.quote(branch)}&sort=updated&direction=desc"
+                        f"&per_page={PULLS}", host) if tag["commit_date"] else None
+        held_by_next = waiting_pulls(pulls, tag["commit_date"], PULLS, tag["commit"])
     declared = declared_version(name, branch, rt, lambda f: gh_json(
         f"repos/{name}/contents/{f}?ref={urllib.parse.quote(branch)}", host, raw=True))
-    row = {"source": "", "repo": name, "url": n["url"], "private": n["isPrivate"], "default": branch}
+    row = {"source": "", "repo": name, "url": n["url"], "private": n["isPrivate"], "default": branch, **held_by_next}
     return wagon(row, tags, ahead, oldest, signature, cfg, rt, held, declared)
 
 
