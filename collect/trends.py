@@ -172,8 +172,9 @@ def main() -> int:
     out = Path(ap.parse_args().out)
     store = out / "trends.jsonl"
     started = store.exists()
-    points = [p for p in lines(store) if p.get("reading") in FIGURES and isinstance(p.get("figures"), dict)] \
+    stored = [p for p in lines(store) if p.get("reading") in FIGURES and isinstance(p.get("figures"), dict)] \
         if started else first_points(out)
+    points = stored
     if started:     # the first version wrote 0 on the points it took from history.jsonl, which reads as « all sources read »
         taken = {p["at"] for p in first_points(out)}
         points = [{**p, "unread": None} if p["reading"] == "tower" and p["at"] in taken else p for p in points]
@@ -189,11 +190,13 @@ def main() -> int:
             found.append(p)
         else:
             left_out.append(reading)
+    again = {(p["reading"], instant(p["at"])): p for p in found}    # a reading kept already, its figures counted as today
+    points = [again.get((p["reading"], instant(p["at"])), p) for p in points]
     new = newer(points, found)
     kept = pruned(points + new, NOW)
     out.mkdir(parents=True, exist_ok=True)
     text = "".join(json.dumps(p, ensure_ascii=False) + "\n" for p in kept)
-    if started and len(kept) == len(points) + len(new):
+    if started and points == stored and len(kept) == len(points) + len(new):
         with store.open("a", encoding="utf-8") as f:
             f.write("".join(json.dumps(p, ensure_ascii=False) + "\n" for p in new))
     else:

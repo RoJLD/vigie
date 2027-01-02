@@ -20,6 +20,9 @@ describe("the version being prepared", () => {
     expect(announced("Kit 9.1.0 (9.0.0 before)", "v1.2.0")).toBeNull();
     expect(announced("Take library 3.1.0", "v1.2.0")).toBeNull();
     expect(announced("1.3.0.4 of something", "v1.2.0")).toBeNull();
+    expect(announced("v1.3.0 read again; two findings", "v1.2.0")).toBeNull();
+    expect(announced("v1.3.0", "v1.2.0")).toBe("v1.3.0");
+    expect(announced("v1.3.0 - the pins", "v1.2.0")).toBe("v1.3.0");
   });
 
   it("is named by the tag someone owes, else by the branch, else by its pull request", () => {
