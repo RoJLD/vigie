@@ -19,6 +19,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 | Sessions | Who works on what right now, which repository the agents crowd, how many things wait for me |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
 | Releases | The release train: who waits for a tag, who is late, the pins |
+| Versions | Per project: the version being prepared, what it holds, what holds it back, the last tag, and the version wanted and installed on each machine. It shows: nothing there signs, tags or installs |
 | Dépendances | Every link read between projects: who waits on a release, who must move together, who carries an old copy, who can go on alone |
 | Moteur | The engine many projects call: its release, what its guards did this week, who calls it, its health |
 | CI | What the CI really checks per repo, and its load over 7 days |

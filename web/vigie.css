@@ -265,3 +265,18 @@ details.flrest summary { cursor: pointer; color: var(--muted); font-size: 13px; 
 #arrwait { position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center; }
 @media (max-width: 760px) { .portsign span { display: none; } }
 .portsign span { display: none; } .portsign.on span, .portsign:hover span, .portsign:focus-visible span { display: block; } .portsign.on, .portsign:hover { z-index: 2; }
+/* The Versions screen: one block per project */
+.verproj { padding: 14px 0; border-top: 1px solid var(--line); }
+.verproj h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.verproj h3 a { color: var(--ink); text-decoration: none; }
+.verproj h3 a:hover { text-decoration: underline; }
+.verproj h3 .meta { font-weight: 400; margin-left: 8px; }
+.verproj dl { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 6px 16px; margin: 0; font-size: 13.5px; }
+.verproj dt { color: var(--muted); }
+.verproj dd { margin: 0; overflow-wrap: anywhere; }
+.verproj ul { margin: 0; padding: 0; list-style: none; }
+.verproj li { padding: 2px 0; }
+.verproj summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 2px 0; min-height: 0; text-decoration: underline; }
+.verproj details { margin: 0; }
+.verheld { display: block; border-left: 3px solid; padding: 1px 0 1px 8px; margin-bottom: 4px; }
+@media (max-width: 560px) { .verproj dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } .verproj dd { margin-bottom: 8px; } }
