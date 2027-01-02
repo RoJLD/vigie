@@ -56,7 +56,7 @@ its page says what is new, with a button, « Mettre à jour et relancer », on t
 ## Where the readings come from
 
 Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json`, `ops.json`,
-`sessions.json`, `dependencies.json`, `engine.json`, `tokens.json`, `inventory.json`, `machine.json` and `departures.json` in one folder, the first of
+`sessions.json`, `dependencies.json`, `engine.json`, `tokens.json`, `inventory.json`, `doors.json`, `machine.json` and `departures.json` in one folder, the first of
 (`publications.json`, each version and whether it is really out, is written there too:
 [docs/collect/PUBLICATIONS.md](docs/collect/PUBLICATIONS.md); `trends.json`, a few figures of each reading day by day:
 [docs/collect/TRENDS.md](docs/collect/TRENDS.md)):
@@ -74,6 +74,9 @@ less than `units_max_hours` old (6); otherwise the view shows this repository's 
 over the file's own: a reading whose last run failed is not shown. The
 collection runs that tool's command in place of `inventory_state.py` when `inventory.elsewhere` names one
 (`{"cmd": [...], "cwd": "..."}`), and falls back to it when the command fails.
+
+The Sécurité view starts with the open doors: what can be reached from the internet, or wider than declared, against
+the list of what may be ([docs/collect/DOORS.md](docs/collect/DOORS.md)).
 
 The Goulots view shows a ranking of bottlenecks written by another tool: name its file in `VIGIE_BOTTLENECKS`, or in
 `bottlenecks` of `data/vigie.json`. Vigie ranks nothing itself; the shape it reads is in `docs/collect/BOTTLENECKS.md`.

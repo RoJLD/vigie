@@ -42,7 +42,7 @@ describe("app", () => {
     const body = await read({});
     expect(body.rows).toEqual([]);
     expect(body.coverage).toBeNull();
-    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "tokens", "inventory", "machine", "departures"]);
+    expect(body.missing).toEqual(["tower", "coverage", "release_train", "runners", "security", "ops", "sessions", "dependencies", "engine", "tokens", "inventory", "doors", "machine", "departures"]);
   });
 
   it("gives the machine's load and its test runs, never a command line", async () => {
