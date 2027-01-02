@@ -51,6 +51,9 @@ export function announced(title: unknown, tag: string): string | null {
   return said && (!tag || compare(said, tag) > 0) ? said : null;
 }
 
+// A version as the repository writes its tags: « 1.2.0 » after v1.1.0 is v1.2.0.
+const asTag = (version: string, tag: string): string => (/^v\d/.test(tag) && /^\d/.test(version) ? `v${version}` : version);
+
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 const key = (v: unknown): string => text(v).toLowerCase();
 
@@ -64,11 +67,12 @@ interface From {
 
 // What holds the next version back, each with its kind: a gesture someone owes, a tag not set, its pull request, the CI
 // of the default branch.
-function holding(w: Json, pull: Json | null, covered: Json | undefined): Rows {
+function holding(w: Json, merged: string | null, pull: Json | null, covered: Json | undefined): Rows {
   const out: Rows = [];
   const owed = w.awaiting && typeof w.awaiting === "object" ? (w.awaiting as Json) : null;
   if (owed) out.push({ kind: "gesture", who: text(owed.who), why: text(owed.reason), tag: text(owed.tag) });
   else if (w.prepared) out.push({ kind: "tag", tag: text(w.prepared), why: "" });
+  else if (merged) out.push({ kind: "tag", tag: merged, why: "" });
   if (pull) out.push({ kind: pull.cat === "free" || pull.cat === "ordered" ? "merge" : "pull", number: pull.number, url: text(pull.url), why: text(pull.why) });
   const red = rows(covered?.workflows).filter((f) => f.state === "red" && f.branch === w.default).map((f) => text(f.name));
   if (red.length) out.push({ kind: "ci", why: red.join(", ") });
@@ -93,14 +97,17 @@ export function versions({ train, publications, tower, coverage, inventory }: Fr
     const said = rows(tower?.rows).filter((p) => key(p.repo) === repo && Number(p.number) > 0)
       .map((p) => ({ pull: p, version: announced(p.title, tag) })).filter((p) => p.version);
     const next = said.sort((a, b) => compare(a.version!, b.version!))[0]; // the first to leave
+    // merged and not tagged: the pull requests since the tag may hold the version's own
+    const left = rows(w.waiting).map((p) => announced(p.title, tag)).filter((v) => v !== null).sort(compare)[0];
+    const merged = left ? asTag(left, tag) : null;
     const owed = w.awaiting && typeof w.awaiting === "object" ? text((w.awaiting as Json).tag) : "";
     const out = rows(rows(publications?.repos).find((r) => key(r.repo) === repo)?.versions).find((v) => v.tag === tag);
     return {
       ...pick(w, ["repo", "url", "state", "tag", "tag_age", "signature", "ahead", "since", "held_prs"]),
-      next: owed || text(w.prepared) || next?.version || null,
+      next: owed || text(w.prepared) || merged || (next?.version ? asTag(next.version, tag) : null),
       waiting: Array.isArray(w.waiting) ? rows(w.waiting).map((p) => pick(p, ["number", "title"])) : null,
       waiting_cut: Boolean(w.waiting_cut),
-      holding: holding(w, next?.pull ?? null, covered.get(repo)),
+      holding: holding(w, merged, next?.pull ?? null, covered.get(repo)),
       // whether the last tag has a published release: null when it was not read
       released: !out || out.release_unread || out.release === undefined ? null : Boolean(out.release && !(out.release as Json).draft && (out.release as Json).published_at),
       units: units.get(repo) ?? [],
@@ -109,5 +116,6 @@ export function versions({ train, publications, tower, coverage, inventory }: Fr
   });
   // units that name no repository tie no machine to a project: as good as not read
   const missing = Object.entries({ tower, coverage, publications, inventory: units.size ? inventory : null }).filter(([, v]) => !v).map(([k]) => k);
-  return { at: train.at ?? null, projects, untagged: Array.isArray(train.untagged) ? train.untagged.length : Number(train.untagged ?? 0), unread: missing };
+  return { at: train.at ?? null, projects, untagged: Array.isArray(train.untagged) ? train.untagged.length : Number(train.untagged ?? 0), unread: missing,
+    sources_unread: rows(train.sources).filter((s) => s.error).map((s) => text(s.name)) };
 }
