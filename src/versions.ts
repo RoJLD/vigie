@@ -44,10 +44,12 @@ function compare(a: string, b: string): number {
 }
 
 // The version a pull request's title announces first (« Release v1.2.0 », « 1.2.0: … », « chore: version 1.2.0 »), when
-// it is newer than the last tag. A title that only mentions a version further on prepares none.
-const ANNOUNCED = /^(?:[a-z]+(?:\([^)]*\))?:\s*)?(?:(?:release|version)\s+)?(v?\d+\.\d+\.\d+)(?![\w.])/i;
+// it is newer than the last tag. A title that only mentions a version further on prepares none, nor one that opens on a
+// number and goes on about it (« v1.2.0 read again »): without the word, the number stands alone or before a mark.
+const ANNOUNCED = /^(?:[a-z]+(?:\([^)]*\))?:\s*)?(?:(?:release|version)\s+(v?\d+\.\d+\.\d+)(?![\w.])|(v?\d+\.\d+\.\d+)(?=\s*(?:$|[:,(–—]|-\s)))/i;
 export function announced(title: unknown, tag: string): string | null {
-  const said = ANNOUNCED.exec(String(title ?? "").trim())?.[1];
+  const found = ANNOUNCED.exec(String(title ?? "").trim());
+  const said = found?.[1] ?? found?.[2];
   return said && (!tag || compare(said, tag) > 0) ? said : null;
 }
 

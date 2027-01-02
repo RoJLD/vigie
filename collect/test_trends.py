@@ -99,7 +99,19 @@ class Run(unittest.TestCase):
             (d / "history.jsonl").write_text(json.dumps({"at": at(2), "counts": {"free": 3}}), encoding="utf-8")
             wrong = {**trends.first_points(d)[0], "unread": 0}
             (d / "trends.jsonl").write_text(json.dumps(wrong) + "\n" + json.dumps(p(1, 5, unread=2)) + "\n", encoding="utf-8")
-            self.assertEqual([v for _, v in self.run_in(d)[1]["series"][0]["points"]], [3, 5])
+            kept, doc = self.run_in(d)
+            self.assertEqual([v for _, v in doc["series"][0]["points"]], [3, 5])
+            self.assertEqual([q["unread"] for q in kept], [None, 2])
+
+    def test_a_reading_kept_already_takes_the_figures_counted_now(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            (d / "trends.jsonl").write_text(json.dumps({"reading": "release_train", "at": at(1), "unread": 0, "figures": {"old": 9}}) + "\n",
+                                            encoding="utf-8")
+            (d / "release_train.json").write_text(json.dumps({"at": at(1), "wagons": [{"state": "loaded", "ahead": 3}]}), encoding="utf-8")
+            kept, doc = self.run_in(d)
+            self.assertEqual([q["figures"] for q in kept], [{"loaded": 3}])
+            self.assertEqual([v for _, v in doc["series"][0]["points"]], [3])
 
 
 if __name__ == "__main__":
