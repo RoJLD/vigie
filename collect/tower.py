@@ -482,9 +482,6 @@ def main() -> int:
     (out / "tower.json").write_text(json.dumps({"at": NOW.isoformat(), "sources": sources, "flow": flow,
                                                 "flow_unread": flow_unread, "rows": rows},
                                                ensure_ascii=False, indent=1), encoding="utf-8")
-    with (out / "history.jsonl").open("a", encoding="utf-8") as h:   # one line per run: the trend, later
-        counts = {k: sum(r["cat"] == k for r in rows) for k, _ in CATEGORIES}
-        h.write(json.dumps({"at": NOW.isoformat(timespec="minutes"), "counts": counts}) + "\n")
     render(out, cfg)
     for key, label in CATEGORIES:
         n = sum(r["cat"] == key for r in rows)

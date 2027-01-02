@@ -16,6 +16,7 @@ collectors (scripts)  ->  readings (JSON files)  ->  Vigie's server (/api/readin
 | Aujourd'hui | How many things wait for me (the Console lists them), what can go now, what is wrong |
 | Flux | From written code to running code, stage by stage; the departures board (which repository is stuck, whether its tests lack room or it has grown heavy, and where each pull request's tests are: a table, or an airport in 3D); the flights board (the versions that left, the newest first, and whether each is really out: a published release of a public repository, a public tag announced nowhere, or a private repository's own); the arrivals board (one quay per machine, one line per unit: what runs against what should, and since when a reading saw it so: a table, or a port in 3D with the versions that left on its apron); then repo by repo (sorted, filtered: made for many repos) |
 | Goulots | What slows the most, in order, with a remedy and who carries it: another tool's ranking, when one is set |
+| Tendances | The same figures day by day: the queues, the time from opening to merge, the checks and protections |
 | Sessions | Who works on what right now, which repository the agents crowd, how many things wait for me |
 | Pull requests | What holds each one, the gestures ranked by what they free, the convoys and their order |
 | Releases | The release train: who waits for a tag, who is late, the pins |
@@ -57,7 +58,8 @@ its page says what is new, with a button, « Mettre à jour et relancer », on t
 Vigie looks for `tower.json`, `coverage.json`, `release_train.json`, `runners.json`, `security.json`, `ops.json`,
 `sessions.json`, `dependencies.json`, `engine.json`, `tokens.json`, `inventory.json`, `machine.json` and `departures.json` in one folder, the first of
 (`publications.json`, each version and whether it is really out, is written there too:
-[docs/collect/PUBLICATIONS.md](docs/collect/PUBLICATIONS.md)):
+[docs/collect/PUBLICATIONS.md](docs/collect/PUBLICATIONS.md); `trends.json`, a few figures of each reading day by day:
+[docs/collect/TRENDS.md](docs/collect/TRENDS.md)):
 
 1. the environment variable `VIGIE_READINGS`;
 2. `readings` in `data/vigie.json` (this machine's setting; `data/` is out of git);

@@ -280,3 +280,21 @@ details.flrest summary { cursor: pointer; color: var(--muted); font-size: 13px; 
 .verproj details { margin: 0; }
 .verheld { display: block; border-left: 3px solid; padding: 1px 0 1px 8px; margin-bottom: 4px; }
 @media (max-width: 560px) { .verproj dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } .verproj dd { margin-bottom: 8px; } }
+/* The Tendances view: small charts, one figure each */
+.trends { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 24px; margin: 0 0 24px; }
+.trend { margin: 0; min-width: 0; }
+.trend figcaption { font-size: 13.5px; font-weight: 500; }
+.trendnow { min-height: 54px; }
+.trendnow .num { font-size: 22px; margin-right: 6px; }
+.trend svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.trend svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.trend polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.trend circle { fill: var(--accent); }
+.trend .end { stroke: var(--panel); stroke-width: 2; }
+.trend line { stroke: var(--line); stroke-width: 1; }
+.trend .cross { stroke: var(--muted); }
+.trend line[hidden] { display: none; }
+.trendfoot { display: flex; justify-content: space-between; gap: 8px; }
+.trend details { margin: 0; }
+.trend summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 2px 0; min-height: 0; text-decoration: underline; }
+.trend details .scroll { max-height: 200px; overflow: auto; }

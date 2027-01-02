@@ -325,6 +325,20 @@ function publications(p: Json | null): Json | null {
   };
 }
 
+// A few figures of each reading over time (vigie.trends/v1, docs/collect/TRENDS.md). Absent until its script has run
+// once: null, and not a missing reading. A day without a value is null, never zero.
+function trends(t: Json | null): Json | null {
+  if (!t || !Array.isArray(t.series)) return null;
+  return {
+    ...pick(t, ["at", "days"]),
+    series: rows(t.series).map((s) => ({
+      ...pick(s, ["key", "group", "title", "unit", "better"]),
+      points: (Array.isArray(s.points) ? s.points : []).filter((p): p is unknown[] => Array.isArray(p) && Number.isFinite(Date.parse(String(p[0]))))
+        .map((p) => [String(p[0]), typeof p[1] === "number" ? p[1] : null]),
+    })),
+  };
+}
+
 // Where one pull request's tests are, category by category.
 function planeTests(value: unknown): Json {
   const t = (value && typeof value === "object" ? value : {}) as Json;
@@ -387,6 +401,7 @@ export function readings(dir: string, units: UnitsSetting | null = null, now: nu
     departures: departures(raw.departures),
     publications: publications(published),
     versions: versions({ train: raw.release_train, publications: published, tower, coverage: raw.coverage, inventory: raw.inventory }),
+    trends: trends(load(join(dir, "trends.json"))),
     collect: collect(load(join(dir, "collect.json"))),
     missing: FILES.filter((name) => !raw[name]),
   };
