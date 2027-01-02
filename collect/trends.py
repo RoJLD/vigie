@@ -20,6 +20,7 @@ from pathlib import Path
 NOW = dt.datetime.now(dt.timezone.utc)
 SCHEMA = "vigie.trends/v1"
 DAYS = 90           # what the page draws
+AROUND = 7          # a day is compared with the days this close, before and after
 WHOLE_DAYS = 30     # every point is kept this long; then the last one of each day
 READY = ("free", "ordered")
 
@@ -44,11 +45,11 @@ def _departures(d: dict) -> dict:
 FIGURES = {
     "tower": _tower,
     "departures": _departures,
-    "release_train": lambda d: {"waiting": sum(w["ahead"] or 0 for w in d["wagons"])},
+    # a repository that stopped tagging waits for no version: its commits would hide the others'
+    "release_train": lambda d: {"loaded": sum(w["ahead"] or 0 for w in d["wagons"] if w["state"] != "lapsed")},
     "coverage": lambda d: {"verified": _count(d["repos"], verdict="verified"), "phantom": _count(d["repos"], verdict="phantom")},
     "security": lambda d: {"alerts": sum(r["alerts"] for r in d["repos"]), "gaps": sum(r["gaps"] for r in d["repos"])},
     "runners": lambda d: {"wait": round(d["total"]["wait_p90"])},
-    "sessions": lambda d: {"asks": d["queue"]["total"]},
 }
 
 # what the page draws, in order: reading, figure, group, title, unit, which way is better
@@ -56,10 +57,9 @@ SERIES = [
     ("tower", "open", "Files d'attente", "PR ouvertes", "", "down"),
     ("tower", "held", "Files d'attente", "PR qui attendent un geste", "", "down"),
     ("tower", "red", "Files d'attente", "PR dont la CI est rouge", "", "down"),
-    ("release_train", "waiting", "Files d'attente", "Commits qui attendent une version", "", "down"),
-    ("sessions", "asks", "Files d'attente", "Choses qui attendent une personne", "", "down"),
+    ("release_train", "loaded", "Files d'attente", "Commits qui attendent une version", "", "down"),
     ("departures", "lead", "Vitesse", "De l'ouverture à la fusion, médiane du jour", "min", "down"),
-    ("departures", "merged", "Vitesse", "PR fusionnées en un jour", "", "up"),
+    ("departures", "merged", "Vitesse", "PR fusionnées en un jour, 60 au plus par dépôt", "", "up"),
     ("runners", "wait", "Vitesse", "Attente d'une machine, 1 job sur 10 au-delà", "s", "down"),
     ("coverage", "verified", "Solidité", "Dépôts que la CI vérifie vraiment", "", "up"),
     ("security", "alerts", "Solidité", "Alertes de sécurité ouvertes", "", "down"),
@@ -106,16 +106,22 @@ def pruned(points: list[dict], now: dt.datetime) -> list[dict]:
     return [p for p in points if instant(p["at"]) >= limit or id(p) in kept]
 
 
+def short_of_a_source(day: dt.date, p: dict, days: list) -> bool:
+    """Whether a day near this one read more sources. A point that does not say (None) proves nothing either way."""
+    known = [q["unread"] for d, q in days if abs((d - day).days) <= AROUND and q.get("unread") is not None]
+    return p.get("unread") is not None and p["unread"] > min(known)
+
+
 def series(points: list[dict], now: dt.datetime) -> list[dict]:
-    """Per figure its value each day. A day whose reading missed a source that other days had is null: the fall it would
-    show did not happen."""
+    """Per figure its value each day. A day whose reading missed a source that the days around it had is null: the fall it
+    would show did not happen. Only the days around count, so a source gone for good stops hiding the rest."""
     since = now.date() - dt.timedelta(days=DAYS - 1)
     by_day = {k: p for k, p in last_of_day(points).items() if k[1] >= since}
     out = []
     for reading, figure, group, title, unit, better in SERIES:
         days = sorted((day, p) for (r, day), p in by_day.items() if r == reading)
-        least = min((p.get("unread", 0) for _, p in days), default=0)
-        values = [[day.isoformat(), p["figures"].get(figure) if p.get("unread", 0) <= least else None] for day, p in days]
+        values = [[day.isoformat(), None if short_of_a_source(day, p, days) else p["figures"].get(figure)]
+                  for day, p in days]
         if any(v is not None for _, v in values):
             out.append({"key": f"{reading}.{figure}", "group": group, "title": title, "unit": unit, "better": better,
                         "points": values})
@@ -140,12 +146,13 @@ def lines(path: Path) -> list[dict]:
 
 
 def first_points(out: Path) -> list[dict]:
-    """The tower's own history.jsonl, written since before this script: its counts are the start of the queues."""
+    """The tower's own history.jsonl, written since before this script: its counts are the start of the queues.
+    That file does not say which sources were read: `unread` is None."""
     got = []
     for row in lines(out / "history.jsonl"):
         c = row.get("counts")
         if isinstance(c, dict):
-            got.append({"reading": "tower", "at": instant(row["at"]).isoformat(timespec="seconds"), "unread": 0, "figures": {
+            got.append({"reading": "tower", "at": instant(row["at"]).isoformat(timespec="seconds"), "unread": None, "figures": {
                 "open": sum(n for k, n in c.items() if k != "branch"), "ready": sum(c.get(k, 0) for k in READY),
                 "held": c.get("hold", 0), "red": c.get("ci_red", 0)}})
     return got
@@ -167,6 +174,9 @@ def main() -> int:
     started = store.exists()
     points = [p for p in lines(store) if p.get("reading") in FIGURES and isinstance(p.get("figures"), dict)] \
         if started else first_points(out)
+    if started:     # the first version wrote 0 on the points it took from history.jsonl, which reads as « all sources read »
+        taken = {p["at"] for p in first_points(out)}
+        points = [{**p, "unread": None} if p["reading"] == "tower" and p["at"] in taken else p for p in points]
 
     found, left_out = [], []
     for reading in FIGURES:

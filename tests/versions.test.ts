@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
 import { announced, versions } from "../src/versions.ts";
-import { heldBy, holds, summary, unitText } from "../web/versions.js";
+import { heldBy, holds, summary, unitState, unitText } from "../web/versions.js";
 
 const wagon = (more: Record<string, unknown> = {}) => ({ repo: "me/engine", url: "https://example.org/me/engine", state: "loaded", why: "w", default: "main", tag: "v1.2.0", tag_age: 3, signature: "verified", ahead: 2, since: 1.5, prepared: "", awaiting: null, held_prs: 0, waiting: [{ number: 8, title: "A door" }], waiting_cut: false, ...more });
 const pull = (number: number, title: string, more: Record<string, unknown> = {}) => ({ repo: "Me/Engine", number, title, url: `https://example.org/${number}`, cat: "free", why: "prête", ...more });
@@ -28,6 +28,16 @@ describe("the version being prepared", () => {
     expect(first({ tower }, wagon({ prepared: "v1.3.1" })).next).toBe("v1.3.1");
     expect(first({ tower }, wagon({ prepared: "v1.3.1", awaiting: { tag: "v1.3.2", who: "you", reason: "sign" } })).next).toBe("v1.3.2");
     expect(first({}).next).toBeNull();
+  });
+});
+
+describe("a version merged and not tagged", () => {
+  it("is the next one, named as the tags are, and waits for its tag", () => {
+    const w = wagon({ waiting: [{ number: 9, title: "A later fix" }, { number: 8, title: "Version 1.3.0: rates and risk" }] });
+    const p = first({ tower: { rows: [pull(10, "Version 1.4.0")] } }, w);
+    expect(p.next).toBe("v1.3.0");
+    expect(heldBy(p)[0]!.text).toBe("le tag v1.3.0 n'est pas posé");
+    expect(first({ tower: { rows: [pull(10, "Version 1.4.0")] } }).next).toBe("v1.4.0");
   });
 });
 
@@ -72,6 +82,13 @@ describe("the machines", () => {
     expect(say(unit({ wanted: null, running: {} }))).toBe("version voulue non dite, version installée non lue");
   });
 
+  it("does not call up to date a machine that runs an older version than the last one out", () => {
+    const say = (u: unknown) => unitState(first({ publications, inventory: { units: [u] } }).units[0]).text;
+    expect(say(unit({ running: { state: "ok", revision: "a".repeat(10) } }))).toBe("dite à jour, mais v1.2.0 est sortie");
+    expect(say(unit({ running: { state: "ok", revision: "b".repeat(10) } }))).toBe("à jour");
+    expect(say(unit({}))).toBe("en retard");
+  });
+
   it("does not say that no machine installs a project when no unit names its repository", () => {
     const unread = (units: unknown[]) => (versions({ train: { wagons: [] }, publications, tower: {}, coverage: {}, inventory: { units } } as never) as { unread: string[] }).unread;
     expect(unread([unit({ source: undefined })])).toEqual(["inventory"]);
@@ -94,8 +111,9 @@ describe("the reading, as the page gets it", () => {
 
   it("is null without the release train, and names the readings it lacks", async () => {
     expect((await ask({})).versions).toBeNull();
-    const body = await ask({ release_train: { at: "x", states: [], wagons: [wagon()], pins: [{ repo: "me/app", of: "me/engine", pinned: "v1.1.0", behind: 1, state: "late", file: "secret/place.json" }], untagged: 3 } });
+    const body = await ask({ release_train: { at: "x", states: [], wagons: [wagon()], sources: [{ name: "GitHub", error: "pas de réponse" }, { name: "Other", error: "" }], pins: [{ repo: "me/app", of: "me/engine", pinned: "v1.1.0", behind: 1, state: "late", file: "secret/place.json" }], untagged: 3 } });
     expect(body.versions!.unread).toEqual(["tower", "coverage", "publications", "inventory"]);
+    expect(body.versions).toHaveProperty("sources_unread", ["GitHub"]);
     expect(JSON.stringify(body.versions)).toContain("v1.1.0");
     expect(JSON.stringify(body.versions)).not.toContain("place.json");
     expect(summary(body.versions)).toContain("1 projet(s) à versions : 1 avec du travail");

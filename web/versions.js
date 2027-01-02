@@ -53,6 +53,15 @@ export function unitText(u) {
   return `${wanted}, ${runs}`;
 }
 
+// Its state in words. A unit its reading calls up to date while it runs an older version than the last one out is said
+// so: what it is compared with may be stale.
+/** @param {any} u @returns {{text: string, tone: string}} */
+export function unitState(u) {
+  const v = u.version || {};
+  if (u.state === "ok" && v.running && v.newest && v.running !== v.newest) return { text: `dite à jour, mais ${v.newest} est sortie`, tone: "--c-hold" };
+  return { text: STATE[u.state] || u.state, tone: TONE[u.state] || "--muted" };
+}
+
 /** @param {any} v @returns {string} */
 export function summary(v) {
   const list = v.projects || [];
@@ -69,8 +78,10 @@ function block(p, unread) {
   const held = heldBy(p, unread).map((h) => `<span class="verheld" style="border-left-color:var(${h.tone})">${h.url && href(h.url) ? `<a href="${href(h.url)}">${esc(h.text)}</a>` : esc(h.text)}</span>`).join("");
   const tag = p.tag ? `<span class="num">${esc(p.tag)}</span>, posé il y a ${esc(days(p.tag_age ?? 0))}, ${esc(SIGNED[p.signature] || SIGNED.unknown)}` +
     (p.released === null ? "" : p.released ? ", release publiée" : ", sans release publiée") : "aucun";
-  const units = (p.units || []).map((/** @type {any} */ u) =>
-    `<li><b>${esc(u.on)}</b> ${esc(u.name)} : ${esc(unitText(u))} <span style="color:var(${TONE[u.state] || "--muted"})" title="${esc(u.why)}">${esc(STATE[u.state] || u.state)}</span></li>`).join("");
+  const units = (p.units || []).map((/** @type {any} */ u) => {
+    const said = unitState(u);
+    return `<li><b>${esc(u.on)}</b> ${esc(u.name)} : ${esc(unitText(u))} <span style="color:var(${said.tone})" title="${esc(u.why)}">${esc(said.text)}</span></li>`;
+  }).join("");
   const pins = (p.pins || []).map((/** @type {any} */ x) =>
     `<li><b>${esc(short(x.repo))}</b> fixe ${x.pinned ? esc(x.pinned) : "une version non lue"}${x.behind ? ` <span style="color:var(--c-hold)">${esc(x.behind)} version(s) de retard</span>` : ""}</li>`).join("");
   const machines = units || pins ? `<ul>${units}${pins}</ul>` : unread.includes("inventory") ? "machines non lues" : "aucune machine relevée n'installe ce projet";
@@ -91,7 +102,8 @@ export function versionsBoard() {
       el("verlist").innerHTML = (v.projects || []).map((/** @type {any} */ p) => block(p, unread)).join("");
       el("vernote").textContent = "Cet écran montre, il ne signe, ne tague et n'installe rien." +
         (v.untagged ? ` ${v.untagged} dépôt(s) actif(s) ne posent aucun tag de version.` : "") +
-        (unread.length ? ` Non lu : ${unread.map((/** @type {string} */ k) => READING[k] || k).join(", ")}.` : "");
+        (unread.length ? ` Non lu : ${unread.map((/** @type {string} */ k) => READING[k] || k).join(", ")}.` : "") +
+        ((v.sources_unread || []).length ? ` Sources qui n'ont pas répondu, leurs projets manquent ici : ${v.sources_unread.join(", ")}.` : "");
     },
   };
 }
