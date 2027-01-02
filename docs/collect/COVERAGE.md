@@ -16,7 +16,7 @@ About a minute and 200 to 250 API calls for 50 repositories.
   `phantom` (the code host reported a failure without running a step, so nothing was checked), `none`, `declared` (a
   workflow file, no run ever read), `stale` (a real run, older than `fresh_days`), `verified`.
 - **What kind of check?** Tests, lint and types, security, build, publication, dependency updates: each `runs`,
-  `phantom`, `declared` or `none`.
+  `phantom`, `declared`, `none`, or `unknown` (none seen, and a workflow file could not be read).
 - **Why?** The code host's own words for a refused job (its first sentence), and the date of the last real run.
 
 A red check that executed steps counts as verifying: the question here is whether the check runs, not whether the
@@ -26,7 +26,9 @@ code passes.
 
 - Repositories: those of the `sources` of `config.json`, pushed within `active_days`, forks left out.
 - Workflows: the files of `.github/workflows`, `.forgejo/workflows`, `.gitea/workflows` on the default branch, and
-  `.gitlab-ci.yml`. A workflow's kind is guessed from plain words in its file name and text (`kinds`).
+  `.gitlab-ci.yml`. A workflow's kind is guessed from plain words (`kinds`) in its file name and in
+  what its live jobs and steps say (`workflow_file.py`): a comment, a step or job with `if: false`, and a job that
+  needs a disabled one do nothing, and count for nothing. `.gitlab-ci.yml` is read as text, without its comment lines.
 - Runs: the last `runs_sampled` of the repository, plus a workflow's own last runs when the sample holds none. For a
   failure it reads the run's jobs: no step at all is a phantom. A refused job can wait in a queue first, so a long
   failure is read too; three reads per workflow at most.
@@ -69,9 +71,10 @@ Absent, the defaults below apply.
   "repos": [{
      "source", "repo", "url", "private" (true, false or null), "pushed" (days), "default",
      "verdict", "why",
-     "kinds": {"test": "runs|phantom|declared|none", "lint", "security", "build", "deploy", "deps"},
+     "kinds": {"test": "runs|phantom|declared|none|unknown", "lint", "security", "build", "deploy", "deps"},
      "workflows": [{"file", "name", "codehost", "declared", "kinds": [], "state": "ok|red|phantom|running|never|unread",
-                    "last", "last_real", "age", "real_age" (days or null), "event", "branch", "note"}],
+                    "last", "last_real", "age", "real_age" (days or null), "event", "branch", "note",
+                    "unread" (true: its text could not be read, absent otherwise)}],
      "statuses": [{"context", "state", "age"}],
      "deps": "the file found, or empty", "hooks": ["local hook files"] }] }
 ```

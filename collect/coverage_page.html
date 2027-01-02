@@ -92,7 +92,7 @@ const el = (t, a = {}, ...kids) => { const e = document.createElement(t);
   e.append(...kids.filter(k => k != null)); return e; };
 const days = n => n == null ? "" : n < 1 ? "aujourd'hui" : `il y a ${String(n).replace(".", ",")} j`;
 const color = k => `var(--v-${k})`;
-const CELL = { runs: "tourne", phantom: "refusée", declared: "déclaré", none: "·" };
+const CELL = { runs: "tourne", phantom: "refusée", declared: "déclaré", none: "·", unknown: "?" };
 const STATE = { ok: "vert", red: "rouge", phantom: "refusée", running: "en cours", never: "jamais", unread: "non lu" };
 let filter = null;
 
@@ -129,7 +129,7 @@ function grid() {
     if (extra) {
       const d = el("details", {}, el("summary", { text: `${r.workflows.length} workflow(s), ${r.statuses.length} statut(s)` }));
       for (const w of r.workflows) {
-        const bits = [w.kinds.length ? w.kinds.map(k => Object.fromEntries(D.kinds)[k]).join(", ") : "nature non reconnue",
+        const bits = [w.kinds.length ? w.kinds.map(k => Object.fromEntries(D.kinds)[k]).join(", ") : w.unread ? "fichier non lu" : "nature non reconnue",
           w.codehost !== "github" ? `hébergeur ${w.codehost}` : null, w.declared ? null : "fichier absent de la branche par défaut",
           w.last ? `dernier passage ${days(w.age)}${w.branch ? " sur " + w.branch : ""}` : null,
           w.state === "phantom" && w.last_real ? `dernière vraie exécution ${days(w.real_age)}` : null, w.note || null];

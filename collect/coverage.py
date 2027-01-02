@@ -28,6 +28,8 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import workflow_file
+
 NOW = dt.datetime.now(dt.timezone.utc)
 
 DEFAULTS = {
@@ -95,6 +97,24 @@ def kinds_of(name: str, text: str, table: dict) -> list[str]:
     """What a workflow does, from its file name and text."""
     hay = (name + "\n" + text).lower()
     return [k for k, words in table.items() if any(w in hay for w in words)]
+
+
+def workflow_kinds(path: str, text: str | None, table: dict) -> dict:
+    """{kinds, and `unread` when its text could not be read}: what the jobs and steps that can run do. A word in a
+    comment, in a disabled step or in a trigger's paths does nothing, and a file whose jobs are all off has no kind,
+    whatever its name."""
+    try:
+        if text is None:
+            raise workflow_file.Unreadable("not fetched")
+        live = workflow_file.live_text(workflow_file.read(text))
+    except workflow_file.Unreadable:
+        return {"kinds": kinds_of(path, "", table), "unread": True}
+    return {"kinds": kinds_of(path, live, table) if live else []}
+
+
+def uncommented(text: str) -> str:
+    """Another tool's file (.gitlab-ci.yml has its own structure): its text without the lines that are comments."""
+    return "\n".join(x for x in text.split("\n") if not x.lstrip().startswith("#"))
 
 
 def workflow_state(runs: list[dict], phantom_seconds: int, stepless) -> dict:
@@ -172,7 +192,8 @@ def verdict_of(workflows: list[dict], statuses: list[dict], fresh_days: int) -> 
 
 
 def kind_cells(workflows: list[dict], deps: dict, fresh_days: int) -> dict:
-    """kind -> runs (a workflow of that kind really ran recently), phantom, declared or none."""
+    """kind -> runs (a workflow of that kind really ran recently), phantom, declared, none, or unknown (none seen, and
+    a workflow's text was not read: it may do that)."""
     rank = {"none": 0, "declared": 1, "phantom": 2, "runs": 3}
     cells = {k: "none" for k, _ in KINDS} | {"secrets": "none"}
     for w in workflows:
@@ -185,6 +206,8 @@ def kind_cells(workflows: list[dict], deps: dict, fresh_days: int) -> dict:
         for k in w["kinds"]:
             if k in cells and rank[s] > rank[cells[k]]:
                 cells[k] = s
+    if any(w.get("unread") for w in workflows):
+        cells = {k: "unknown" if v == "none" and k != "deps" else v for k, v in cells.items()}
     if deps.get("file"):
         cells["deps"] = "runs" if deps.get("ran") else "declared"
     return cells
@@ -217,7 +240,7 @@ def github_repo(repo: dict, cov: dict, host: str) -> dict:
         for f in gh_json(f"repos/{name}/contents/{d}?ref={branch}", host) or []:
             if isinstance(f, dict) and f.get("type") == "file" and f["name"].endswith((".yml", ".yaml")):
                 files[f["path"]] = {"codehost": codehost, "text": gh_json(f"repos/{name}/contents/{f['path']}?ref={branch}",
-                                                                    host, raw=True) or ""}
+                                                                    host, raw=True)}
     root = {f["name"] for f in gh_json(f"repos/{name}/contents/?ref={branch}", host) or [] if isinstance(f, dict)}
     dot = {".github/" + f["name"] for f in gh_json(f"repos/{name}/contents/.github?ref={branch}", host) or []
            if isinstance(f, dict)}
@@ -261,7 +284,8 @@ def github_repo(repo: dict, cov: dict, host: str) -> dict:
             st = workflow_state(runs, cov["phantom_seconds"], stepless)
         workflows.append({"file": path, "name": (runs[0]["name"] if runs else "") or Path(path).stem,
                           "codehost": f["codehost"] if f else "github", "declared": bool(f),
-                          "kinds": kinds_of(path, f["text"] if f else "", cov["kinds"]), **st})
+                          **(workflow_kinds(path, f["text"], cov["kinds"]) if f
+                             else {"kinds": kinds_of(path, "", cov["kinds"])}), **st})
 
     statuses = []
     for s in (gh_json(f"repos/{name}/commits/{branch}/status", host) or {}).get("statuses", []):
@@ -333,7 +357,7 @@ def forgejo(src: dict, cov: dict) -> tuple[list[dict], str]:
                 st = (workflow_state(runs, cov["phantom_seconds"], lambda r: (False, "")) if f["codehost"] == "forgejo"
                       else {"state": "unread", "last": "", "last_real": "", "event": "", "branch": "", "note": ""})
                 workflows.append({"file": path, "name": Path(path).stem, "codehost": f["codehost"], "declared": True,
-                                  "kinds": kinds_of(path, f["text"], cov["kinds"]), **st})
+                                  **workflow_kinds(path, f["text"], cov["kinds"]), **st})
             out.append(finish({"source": "", "repo": repo, "url": info.get("html_url", ""),
                                "private": info.get("private", False),
                                "pushed": age_days(info["updated_at"]) if info.get("updated_at") else None,
@@ -378,7 +402,8 @@ def gitlab(src: dict, cov: dict) -> tuple[list[dict], str]:
             workflows = []
             if text is not None or runs:
                 workflows.append({"file": ".gitlab-ci.yml", "name": "pipeline", "codehost": "gitlab",
-                                  "declared": text is not None, "kinds": kinds_of(".gitlab-ci.yml", text or "", cov["kinds"]),
+                                  "declared": text is not None,
+                                  "kinds": kinds_of(".gitlab-ci.yml", uncommented(text or ""), cov["kinds"]),
                                   **workflow_state(runs, cov["phantom_seconds"], lambda r: (False, ""))})
             out.append(finish({"source": "", "repo": name, "url": p.get("web_url", ""),
                                "private": p.get("visibility") != "public", "pushed": age_days(last), "default": branch},
@@ -409,9 +434,11 @@ def git_local(src: dict, cov: dict, known: set[str]) -> tuple[list[dict], str]:
         for p in paths:
             codehost = next((f for d, f in WORKFLOW_DIRS if p.startswith(d + "/")), "gitlab" if p == ".gitlab-ci.yml" else "")
             if codehost and p.endswith((".yml", ".yaml")):
-                _, text = run(["git", "show", f"{ref}:{p}"], cwd=path)
+                code, text = run(["git", "show", f"{ref}:{p}"], cwd=path)
+                does = ({"kinds": kinds_of(p, uncommented(text), cov["kinds"])} if codehost == "gitlab"
+                        else workflow_kinds(p, None if code else text, cov["kinds"]))
                 workflows.append({"file": p, "name": Path(p).stem, "codehost": codehost, "declared": True,
-                                  "kinds": kinds_of(p, text, cov["kinds"]), "state": "unread", "last": "",
+                                  **does, "state": "unread", "last": "",
                                   "last_real": "", "event": "", "branch": "", "note": ""})
         _, date = run(["git", "log", "-1", "--format=%cI", ref], cwd=path)
         out.append(finish({"source": "", "repo": name, "url": "", "private": None,

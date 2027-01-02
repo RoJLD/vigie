@@ -37,6 +37,28 @@ class Kinds(unittest.TestCase):
     def test_nothing_recognised(self):
         self.assertEqual(coverage.kinds_of("x.yml", "run: echo hello", TABLE), [])
 
+    def kinds(self, steps, name="ci.yml", head="on: push\njobs:\n  a:\n    runs-on: x\n"):
+        return coverage.workflow_kinds(name, head + "    steps:\n" + steps, TABLE)
+
+    def test_a_comment_or_a_disabled_step_scans_nothing(self):
+        live = "      - run: pytest -q\n"
+        self.assertEqual(self.kinds(live + "      - uses: x/gitleaks-action@v2\n")["kinds"], ["test", "security", "secrets"])
+        for dead in ("      # - uses: x/gitleaks-action@v2\n",
+                     "      - uses: x/gitleaks-action@v2\n        if: false\n",
+                     "      - if: ${{ false }}\n        run: gitleaks detect\n",
+                     "      - run: |\n          echo start\n          # gitleaks detect\n"):
+            self.assertEqual(self.kinds(live + dead), {"kinds": ["test"]}, dead)
+
+    def test_a_file_whose_jobs_are_all_off_has_no_kind_whatever_its_name(self):
+        self.assertEqual(self.kinds("      - run: gitleaks detect\n        if: false\n", "gitleaks.yml"), {"kinds": []})
+
+    def test_a_file_that_could_not_be_read_says_unknown_never_none(self):
+        for text in (None, "jobs: &all\n  a: {}\n"):
+            got = coverage.workflow_kinds("ci.yml", text, TABLE)
+            self.assertEqual(got, {"kinds": [], "unread": True})
+            cells = coverage.kind_cells([{**wf("ok", 1), **got}, wf("ok", 1)], {}, 14)
+            self.assertEqual((cells["test"], cells["secrets"], cells["deps"]), ("runs", "unknown", "none"))
+
 
 class WorkflowState(unittest.TestCase):
     def test_no_run(self):
